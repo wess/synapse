@@ -20,7 +20,7 @@ name = "synapsecore"
 # Keep this in step with crates/synapse: `synapse version` reads the version of
 # the crate that holds the command, and the two ship as one product. Only the
 # desktop crate's version triggers the release workflow.
-version = "1.19.4"
+version = "1.21.1"
 edition = "2024"
 description = "Memory, credentials, and the command surface for Synapse, without a window"
 
@@ -51,7 +51,7 @@ rmcp = { version = "3.9.0", default-features = false, features = ["macros", "ser
 rpassword = "7.5"
 schemars = "1.0"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = "1.0.157"
 serde-saphyr = "1.0.0-rc.1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = [

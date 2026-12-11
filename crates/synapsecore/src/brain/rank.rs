@@ -41,6 +41,7 @@ pub(super) enum Reach<'a> {
 pub(super) enum Purpose {
     Recall,
     Browse,
+    Prompt,
 }
 
 /// One ranked memory.
@@ -112,6 +113,15 @@ pub(super) async fn rank(
         Purpose::Recall => {
             let held = coverage(pool, terms, &fused).await?;
             select(fused, &held, limit)
+        }
+        Purpose::Prompt => {
+            let held = coverage(pool, terms, &fused).await?;
+            let needed = terms.len().div_ceil(2).max(2);
+            fused
+                .into_iter()
+                .filter(|hit| held.get(&hit.id).is_some_and(|count| *count >= needed))
+                .take(limit)
+                .collect()
         }
         Purpose::Browse => fused.into_iter().take(limit).collect(),
     })

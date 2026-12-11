@@ -77,6 +77,15 @@ impl Brain {
                 .bind(id)
                 .execute(&mut *transaction)
                 .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO memorysyncdirty \
+                 SELECT memoryid FROM memorymeta WHERE superseded = ? AND superseded != 0 \
+                 UNION SELECT memoryid FROM memorymeta WHERE memoryid = ? AND superseded != 0",
+            )
+            .bind(id)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
         }
         transaction.commit().await?;
         Ok(rows.len())
@@ -171,8 +180,13 @@ mod tests {
             .storeforeign("Pools at five", "test", MemoryScope::Project, &path, 7)
             .await
             .unwrap();
-        crate::sync::identify(&brain).await.unwrap();
-        sqlx::query("UPDATE memorysync SET pushed = 1")
+        assert_eq!(crate::sync::identify(&brain).await.unwrap(), 0);
+        // An earlier client could already have identified the path-keyed row.
+        let (legacy, _) =
+            crate::sync::identity("Pools at five", "test", MemoryScope::Project, &path, 7);
+        sqlx::query("INSERT INTO memorysync(memoryid, opid, pushed) VALUES (?, ?, 1)")
+            .bind(id)
+            .bind(legacy)
             .execute(brain.pool())
             .await
             .unwrap();

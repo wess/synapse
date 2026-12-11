@@ -4,12 +4,21 @@ Synapse includes an optional encrypted replication client in `synapsecore::sync`
 wire types in `synapsesync`, and an opaque log server in `synapseserve`. Ordinary
 memory, recall, skills, and credential scopes work without any of them configured.
 
-## Current availability
+## Pair a device
 
-The replication code is a library capability. The app and public CLI currently
-provide no sync setup, pairing, or background-sync flow. Running a log server
-alone does not connect your desktop to it. Do not edit the live SQLite settings
-to simulate a setup flow.
+On the first device, run `synapse sync connect https://sync.example.com` and
+enter the server access token at the hidden prompt. Copy the generated recovery
+key with `synapse sync key`. On the second device, run
+`synapse sync join https://sync.example.com` and enter the same token and
+recovery key. Keep the recovery key somewhere you can reach if the first device
+is lost.
+
+Run `synapse sync now` on each device whenever you want to push and pull.
+`synapse sync status` reports the configured endpoint. To remove a pairing,
+run `synapse sync disconnect --confirm`. Pairing and disconnecting leave
+local memories available. For automation, standard input takes the token on
+the first line and, for `join`, the recovery key on the second line.
+New pairings keep both values in the encrypted vault.
 
 Rust integrations can use the `sync` module's `Config`, `push`, `pull`, and `once`
 functions. `once` returns no summary when the store has no complete configuration.
@@ -20,11 +29,8 @@ An integration is responsible for configuring and protecting its client state.
 Clients seal memory operations before they leave the machine. The server stores
 opaque envelopes in an append-only sequence; it cannot search memory, inspect
 its contents, or resolve conflicts. Clients apply received operations locally.
-The wire contract calls for a stable repository key rather than an absolute
-checkout path. An integration must verify its project identities before syncing;
-the library push operates on the configured store. Use a store whose project
-memories have portable repository identities. Path-keyed folders are not portable
-project data.
+Project memories cross the network when they have a stable repository key.
+Path-keyed memories stay on the machine where they were written.
 
 Secret values, local scope approvals, installed tool configuration, worker state,
 and learning evidence are outside this memory replication contract. The content
@@ -65,9 +71,15 @@ the log is replication infrastructure, not a complete backup of the installation
 A database export excludes credential values and other files needed to rebuild
 an installation.
 
-Supersession relationships currently remain local. A memory superseded on one
-machine may still be live on another; the wire format does not carry the
-replacement relation. Review corrections on every participating device.
+Corrections and restores travel as version-two records inside sealed envelopes.
+Both memory bodies remain available in the local history. A correction hides
+the replaced memory once both endpoints are present. Restoring it sends an
+explicit reversal. Concurrent changes to the same relation converge by
+revision and operation ID, independent of device clocks.
+
+The relay still speaks protocol 1. Older clients can keep exchanging ordinary
+memories and skip correction records. Upgraded clients make one bounded-page
+pass over the old cursor range to recover those skipped corrections.
 
 ## Sync and federation
 

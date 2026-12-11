@@ -1,27 +1,35 @@
 //! Optional opaque sync between local stores.
 //!
 //! The server sees sealed operations and sequence numbers only; clients resolve
-//! contents. The envelope key lives beside plaintext memory in `brain.db`
-//! because it protects data from the server, not from someone who has the local
-//! database. No sync configuration means fully local operation.
+//! contents. Credentials are kept in the encrypted vault. No sync
+//! configuration means fully local operation.
 
 use crate::brain::{Brain, MemoryScope};
 use anyhow::{Context, Result};
+use synapsesync::correction::Operation;
 use synapsesync::{
-    Key, Op, PROTOCOL, PullRequest, PullResponse, PushRequest, PushResponse, Record, Scope, open,
-    opid, seal,
+    Key, Op, PROTOCOL, PullRequest, PullResponse, PushRequest, PushResponse, Record, Scope, opid,
+    seal,
 };
 
-/// Where the server is, what it calls this client, and the key its envelopes
-/// are sealed with. All three in settings, all three absent by default.
+mod correction;
+mod pairing;
+pub(crate) use pairing::{connect, copykey, disconnect};
+
 pub const SERVER: &str = "sync.server";
+// Legacy library configuration. New pairings put only an opaque account name
+// in settings and never write these fields.
 pub const TOKEN: &str = "sync.token";
 pub const KEY: &str = "sync.key";
 pub const CURSOR: &str = "sync.cursor";
 
 /// How many operations to move in one request. The server's own ceiling is
 /// higher; this keeps a first sync from building one enormous body.
-const BATCH: u32 = 200;
+const BATCH: u32 = 20;
+
+const SHAREABLE: &str = "((meta.scope = 'global' AND meta.project = '') OR (meta.scope = 'project' AND meta.project != '' \
+                         AND meta.project NOT GLOB '/*' AND meta.project NOT GLOB '?:*' \
+                         AND substr(meta.project, 1, 1) != char(92)))";
 
 pub struct Config {
     pub server: String,
@@ -42,6 +50,9 @@ pub struct Summary {
 
 /// Reads the configuration, or `None` when this machine syncs nowhere.
 pub async fn configured(brain: &Brain) -> Result<Option<Config>> {
+    if let Some(config) = pairing::configured(brain).await? {
+        return Ok(Some(config));
+    }
     let (Some(server), Some(token), Some(key)) = (
         brain.preference(SERVER).await?,
         brain.preference(TOKEN).await?,
@@ -109,59 +120,65 @@ pub fn identity(
 /// store that has been in use for months. Idempotent: a memory that already has
 /// a row keeps it, including whether it has been sent.
 pub async fn identify(brain: &Brain) -> Result<usize> {
-    let rows = sqlx::query_as::<_, (i64, String, String, String, String, i64)>(
-        "SELECT meta.memoryid, memory.body, memory.source, meta.scope, meta.project, memory.created \
-         FROM memorymeta meta JOIN memory ON memory.rowid = meta.memoryid \
-         WHERE meta.memoryid NOT IN (SELECT memoryid FROM memorysync)",
-    )
-    .fetch_all(brain.pool())
-    .await
-    .context("could not read memories to identify")?;
-
     let mut done = 0;
-    for (id, body, source, scopename, project, created) in rows {
-        let memoryscope = if scopename == "project" {
-            MemoryScope::Project
-        } else {
-            MemoryScope::Global
-        };
-        let (id_hex, _) = identity(&body, &source, memoryscope, &project, created);
-        // OR IGNORE: two memories with identical content in the same scope are
-        // one identity, and the second is already covered by the first.
-        let result = sqlx::query(
-            "INSERT OR IGNORE INTO memorysync(memoryid, opid, pushed) VALUES (?1, ?2, 0)",
-        )
-        .bind(id)
-        .bind(&id_hex)
-        .execute(brain.pool())
+    let mut after = 0;
+    loop {
+        let mut tx = brain.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let rows = sqlx::query_as::<_, (i64, String, String, String, String, i64)>(&format!(
+            "SELECT meta.memoryid, memory.body, memory.source, meta.scope, meta.project, memory.created \
+             FROM memorymeta meta JOIN memory ON memory.rowid = meta.memoryid \
+             WHERE meta.memoryid > ? AND {SHAREABLE} AND NOT EXISTS (\
+               SELECT 1 FROM memorysync sync WHERE sync.memoryid = meta.memoryid\
+             ) ORDER BY meta.memoryid LIMIT ?"
+        ))
+        .bind(after)
+        .bind(i64::from(BATCH))
+        .fetch_all(&mut *tx)
         .await
-        .context("could not record a memory's identity")?;
-        done += result.rows_affected() as usize;
+        .context("could not read memories to identify")?;
+        if rows.is_empty() {
+            return Ok(done);
+        }
+        for (id, body, source, scopename, project, created) in rows {
+            after = id;
+            let memoryscope = if scopename == "project" {
+                MemoryScope::Project
+            } else {
+                MemoryScope::Global
+            };
+            let (id_hex, _) = identity(&body, &source, memoryscope, &project, created);
+            // Identical memories in the same scope share one identity.
+            let result = sqlx::query(
+                "INSERT OR IGNORE INTO memorysync(memoryid, opid, pushed) VALUES (?, ?, 0)",
+            )
+            .bind(id)
+            .bind(&id_hex)
+            .execute(&mut *tx)
+            .await
+            .context("could not record a memory's identity")?;
+            if result.rows_affected() > 0 {
+                done += 1;
+                correction::project(&mut tx, &id_hex).await?;
+            }
+        }
+        tx.commit().await?;
     }
-    Ok(done)
 }
 
 /// Sends everything this machine has not sent.
-///
-/// Supersession does not travel. A record carries a memory's content and
-/// nothing about what replaced it, so a memory superseded here arrives on
-/// another machine live, and both versions are recalled there. Carrying it
-/// would mean a third op kind beside put and delete — a protocol change, and
-/// `synapsesync` pins its digests precisely so one is never made by accident.
-/// Until then it is a local decision: correct the memory on each machine, or
-/// let the newer one win on rank.
 pub async fn push(brain: &Brain, config: &Config) -> Result<usize> {
     identify(brain).await?;
+    let client = client()?;
 
     let mut sent = 0;
     loop {
-        let rows = sqlx::query_as::<_, (i64, String, String, String, String, String, i64)>(
+        let rows = sqlx::query_as::<_, (i64, String, String, String, String, String, i64)>(&format!(
             "SELECT sync.memoryid, sync.opid, memory.body, memory.source, meta.scope, meta.project, memory.created \
              FROM memorysync sync \
              JOIN memorymeta meta ON meta.memoryid = sync.memoryid \
              JOIN memory ON memory.rowid = sync.memoryid \
-             WHERE sync.pushed = 0 ORDER BY sync.memoryid LIMIT ?1",
-        )
+             WHERE sync.pushed = 0 AND {SHAREABLE} ORDER BY sync.memoryid LIMIT ?1"
+        ))
         .bind(BATCH as i64)
         .fetch_all(brain.pool())
         .await
@@ -189,6 +206,7 @@ pub async fn push(brain: &Brain, config: &Config) -> Result<usize> {
         }
 
         let response: PushResponse = post(
+            &client,
             config,
             "/push",
             &PushRequest {
@@ -210,22 +228,29 @@ pub async fn push(brain: &Brain, config: &Config) -> Result<usize> {
                 .context("could not mark a memory as sent")?;
         }
     }
-    Ok(sent)
+    correction::prepare(brain).await?;
+    Ok(sent + correction::push(brain, config, &client).await?)
 }
 
 // ---- pull ------------------------------------------------------------------
 
 /// Takes everything the log has that this machine has not seen.
 pub async fn pull(brain: &Brain, config: &Config) -> Result<(usize, usize, usize)> {
-    let mut cursor: i64 = brain
+    identify(brain).await?;
+    correction::prepare(brain).await?;
+    let recorded: i64 = brain
         .preference(CURSOR)
         .await?
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
+    let mut replaying = recorded > 0 && brain.preference(correction::REPLAYED).await?.is_none();
+    let mut cursor = if replaying { 0 } else { recorded };
+    let client = client()?;
 
     let (mut seen, mut applied, mut unreadable) = (0, 0, 0);
     loop {
         let response: PullResponse = post(
+            &client,
             config,
             "/pull",
             &PullRequest {
@@ -235,37 +260,72 @@ pub async fn pull(brain: &Brain, config: &Config) -> Result<(usize, usize, usize
             },
         )
         .await?;
-        if response.ops.is_empty() {
-            cursor = cursor.max(response.head);
-            break;
-        }
-
+        anyhow::ensure!(
+            response.ops.len() <= BATCH as usize,
+            "sync returned too many records"
+        );
+        let mut corrections_changed = false;
         for numbered in &response.ops {
-            seen += 1;
-            match open(&config.key, &numbered.opid, &numbered.envelope) {
-                Ok(record) => {
+            anyhow::ensure!(
+                numbered.seq > cursor,
+                "sync returned a non-advancing sequence"
+            );
+            let historical = replaying && numbered.seq <= recorded;
+            if !historical {
+                seen += 1;
+            }
+            match synapsesync::correction::open(&config.key, &numbered.opid, &numbered.envelope) {
+                Ok(Operation::Memory(record)) if !historical => {
                     if apply(brain, &numbered.opid, &record).await? {
                         applied += 1;
+                    }
+                }
+                Ok(Operation::Correction(record)) => {
+                    if correction::apply(brain, &numbered.opid, &record).await? {
+                        applied += 1;
+                        corrections_changed = true;
                     }
                 }
                 // A record this key cannot open is not an error to stop on. It
                 // is somebody else's log, or this machine's own from before a
                 // key was rotated, and either way the cursor has to move past
                 // it or every later sync stops here for good.
-                Err(_) => unreadable += 1,
+                Err(_) if !historical => unreadable += 1,
+                _ => {}
             }
             cursor = cursor.max(numbered.seq);
         }
-
-        brain.setpreference(CURSOR, &cursor.to_string()).await?;
-        if !response.more {
+        let finished = !response.more || response.ops.is_empty();
+        if corrections_changed || finished {
+            correction::prune(brain.pool()).await?;
+        }
+        if finished {
             cursor = cursor.max(response.head);
+        }
+        if cursor >= recorded || finished {
+            savecursor(brain, cursor).await?;
+            if replaying || recorded == 0 {
+                brain.setpreference(correction::REPLAYED, "1").await?;
+                replaying = false;
+            }
+        }
+        if finished {
             break;
         }
     }
-
-    brain.setpreference(CURSOR, &cursor.to_string()).await?;
     Ok((seen, applied, unreadable))
+}
+
+async fn savecursor(brain: &Brain, cursor: i64) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO setting(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET \
+         value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(setting.value AS INTEGER)",
+    )
+    .bind(CURSOR)
+    .bind(cursor.to_string())
+    .execute(brain.pool())
+    .await?;
+    Ok(())
 }
 
 /// Puts one record into the local store. Returns whether anything changed.
@@ -278,21 +338,27 @@ async fn apply(brain: &Brain, opid_hex: &str, record: &Record) -> Result<bool> {
             project,
             created,
         } => {
-            // Already here, by identity rather than by text: the same memory
-            // arriving from three machines is one memory.
+            let _writer = brain.writing().await;
+            let mut tx = brain.pool().begin_with("BEGIN IMMEDIATE").await?;
             let existing =
                 sqlx::query_scalar::<_, i64>("SELECT memoryid FROM memorysync WHERE opid = ?1")
                     .bind(opid_hex)
-                    .fetch_optional(brain.pool())
+                    .fetch_optional(&mut *tx)
                     .await?;
             if existing.is_some() {
                 return Ok(false);
             }
 
-            let stored = brain
-                .storeforeign(body, source, localscope(*recordscope), project, *created)
-                .await
-                .context("could not store a memory from the log")?;
+            let stored = Brain::storeforeignin(
+                &mut tx,
+                body,
+                source,
+                localscope(*recordscope),
+                project,
+                *created,
+            )
+            .await
+            .context("could not store a memory from the log")?;
 
             // Marked pushed, because it came from the log: sending it back
             // would be accepted as a duplicate and cost a round trip to learn
@@ -302,9 +368,11 @@ async fn apply(brain: &Brain, opid_hex: &str, record: &Record) -> Result<bool> {
             )
             .bind(stored)
             .bind(opid_hex)
-            .execute(brain.pool())
+            .execute(&mut *tx)
             .await
             .context("could not record an arriving memory's identity")?;
+            correction::project(&mut tx, opid_hex).await?;
+            tx.commit().await?;
             Ok(true)
         }
         Record::Del { uid, .. } => {
@@ -349,7 +417,16 @@ pub async fn once(brain: &Brain) -> Result<Option<Summary>> {
 /// this is generous for the slowest link and still an end.
 const REQUESTTIME: std::time::Duration = std::time::Duration::from_secs(60);
 
+fn client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(REQUESTTIME)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .context("could not prepare the sync request")
+}
+
 async fn post<B: serde::Serialize, R: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
     config: &Config,
     path: &str,
     body: &B,
@@ -357,21 +434,24 @@ async fn post<B: serde::Serialize, R: serde::de::DeserializeOwned>(
     // Bounded like every other request this crate makes. Sync runs beside
     // commands that have nothing to do with it, and a server that accepts the
     // connection and then says nothing would hold each of them open forever.
-    let response = reqwest::Client::builder()
-        .timeout(REQUESTTIME)
-        .build()
-        .context("could not prepare the sync request")?
-        .post(format!("{}{path}", config.server))
+    let server = pairing::endpoint(&config.server)?;
+    let mut response = client
+        .post(format!("{server}{path}"))
         .bearer_auth(&config.token)
         .json(body)
         .send()
         .await
-        .with_context(|| format!("could not reach the sync server at {}", config.server))?;
+        .with_context(|| format!("could not reach the sync server at {server}"))?;
     let status = response.status();
-    let text = response.text().await.unwrap_or_default();
-    anyhow::ensure!(
-        status.is_success(),
-        "the sync server answered {status}: {text}"
-    );
-    serde_json::from_str(&text).context("the sync server sent something this client cannot read")
+    anyhow::ensure!(status.is_success(), "the sync server answered {status}");
+    const MAXRESPONSE: usize = 4 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!(
+            bytes.len() + chunk.len() <= MAXRESPONSE,
+            "sync response is too large"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).context("the sync server sent something this client cannot read")
 }

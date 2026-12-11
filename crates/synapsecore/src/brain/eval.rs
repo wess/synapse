@@ -17,6 +17,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+pub(crate) mod checks;
+
 /// The file `synapse memory eval` reads.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,40 +112,11 @@ impl Brain {
     ) -> Result<Evaluation> {
         let mut scored = Vec::with_capacity(cases.len());
         for case in cases {
-            let started = std::time::Instant::now();
-            let (_, recalled) = self
-                .recallscoped(&case.query, limit, budget, case.project.as_deref())
-                .await?;
-            let micros = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
-            let characters = recalled
-                .iter()
-                .map(|memory| memory.body.chars().count())
-                .sum();
-            let expect: Vec<String> = case.expect.iter().map(|text| text.to_lowercase()).collect();
-            let mut rank = None;
-            let mut shown = false;
-            for (position, hit) in recalled.iter().enumerate() {
-                let body = match self.memory(hit.id).await? {
-                    Some(memory) => memory.body,
-                    None => hit.body.clone(),
-                }
-                .to_lowercase();
-                if expect.iter().any(|text| body.contains(text.as_str())) {
-                    rank = Some(position + 1);
-                    let returned = hit.body.to_lowercase();
-                    shown = expect.iter().any(|text| returned.contains(text.as_str()));
-                    break;
-                }
-            }
-            scored.push(Scored {
-                query: case.query.clone(),
-                answerable: !expect.is_empty(),
-                rank,
-                shown,
-                returned: recalled.len(),
-                characters,
-                micros,
-            });
+            scored.push(
+                self.score(case, &checks::Rules::default(), limit, budget)
+                    .await?
+                    .0,
+            );
         }
         Ok(summarize(scored, limit))
     }

@@ -170,6 +170,12 @@ Commands:
   settings learn <on|off>          Let agents write and correct skills
   settings workers <count>         Most background workers one session may run
   settings price <dollars>         Price savings at this many dollars per million tokens
+  sync connect <https-endpoint>     Set up an encrypted sync log
+  sync join <https-endpoint>        Pair using an existing recovery key
+  sync now                          Push and pull memory and corrections
+  sync status                       Show the configured endpoint
+  sync key                          Copy the recovery key
+  sync disconnect --confirm         Forget the current sync credentials
   install                          Install the synapse CLI for this user
   connect [tool]                   Wire a tool into memory, or every one found
   connect <tool> --refresh         Re-apply this release's descriptor to it
@@ -247,10 +253,12 @@ pub fn run(arguments: Vec<OsString>) -> Result<Outcome> {
         "source" => super::sources::run(rest),
         "tool" => super::layers::tool(rest),
         "session" => super::session::session(rest),
+        "prompt" => super::prompt::run(),
         "statusline" => super::session::statusline(rest),
         "compact" => super::session::compact(rest),
         "doctor" => super::doctor::doctor(rest),
         "settings" => settings(rest),
+        "sync" => super::syncing::run(rest),
         "install" => install(),
         "tokens" => super::tokens::tokens(rest),
         "savings" => super::savings::savings(rest),

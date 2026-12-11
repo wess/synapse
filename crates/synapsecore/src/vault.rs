@@ -11,6 +11,7 @@ mod shell;
 mod store;
 mod values;
 
+pub(crate) use clipboard::copy as copyvalue;
 pub use entry::{Entry, entered, shape};
 pub use model::{
     Resolved, ScopeConfig, ScopeKind, ScopeState, Secret, Vault, VaultStatusRequest,

@@ -151,3 +151,43 @@ gives the share ranked first, the share found, MRR, the share whose answer text
 survived the response budget, and noise on unanswerable cases. Run it on a copy of
 a real store (`SYNAPSE_DATA` pointed at the copy, never the live folder) before and
 after the change, and keep resource cost in view alongside it.
+
+Add case checks when a task needs several facts, has a likely wrong answer,
+or should return little or no context:
+
+```toml
+[[case]]
+query = "how do we deploy and roll back the billing worker"
+[case.checks]
+require = [["signed release tag", "tag signature"], ["previous artifact digest"]]
+decoys = ["rollback uses the latest tag"]
+within = 3
+
+[[case]]
+query = "what is the billing worker's invoice numbering scheme"
+[case.checks]
+max_noise = 0
+```
+
+Each inner `require` list contains alternative labels for one fact. Every
+group must appear in the returned text within `within`, or within the
+recall limit when `within` is omitted. `expect` still works as an
+any-of list and supplies one additional group when present. The report
+records the rank where each fact was first found in stored text and where
+it first appeared in the response. A decoy that outranks any required
+fact fails the case. `max_noise` gives an unanswered case its own result
+ceiling. Failed checks exit with status 1 and appear in both report formats.
+
+## First-prompt recall
+
+Start a new pi session with `SYNAPSE_PROMPT_RECALL=1 synapse launch pi` to
+enable one local lookup using the opening request. A custom harness can run
+`synapse prompt` with the same environment flag and a JSON object containing
+`cwd` and `prompt` on stdin. Send it only for the opening request.
+
+Recall requires meaningful term overlap. A weak match or timeout sends no
+context. The lookup reads at most 2 KiB of the prompt, considers at most ten
+terms, returns at most three excerpts and caps their combined text at 750
+bytes. The excerpts carry memory IDs for exact reading. Prompts stay in
+process memory during the lookup. Synapse creates no transcript, index,
+background process, or second store for this feature.

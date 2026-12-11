@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use sqlx::SqlitePool;
 use std::path::Path;
 
-pub const LATEST: i64 = 23;
+pub const LATEST: i64 = 24;
 
 /// The vault's own schema, in its own file. One table today, with the numbered
 /// migration around it anyway: the day it grows a column is not the day to
@@ -572,6 +572,44 @@ const MIGRATIONS: &[Migration] = &[
              memoryid INTEGER NOT NULL REFERENCES memorymeta(memoryid) ON DELETE CASCADE, \
              path TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(memoryid,path))",
             "CREATE INDEX memoryevidencepath ON memoryevidence(path)",
+        ],
+    },
+    Migration {
+        version: 24,
+        statements: &[
+            "CREATE TABLE memorysyncdirty(\
+             memoryid INTEGER PRIMARY KEY REFERENCES memorymeta(memoryid) ON DELETE CASCADE)",
+            "CREATE TABLE memorysyncapplying(slot INTEGER PRIMARY KEY CHECK(slot = 1))",
+            "UPDATE memorymeta SET superseded = 0 WHERE superseded = memoryid",
+            "INSERT INTO memorysyncdirty SELECT memoryid FROM memorymeta WHERE superseded != 0",
+            "CREATE INDEX memorymetareplacement ON memorymeta(superseded) WHERE superseded != 0",
+            "CREATE TRIGGER memorysyncsuperseded AFTER UPDATE OF superseded ON memorymeta \
+             WHEN old.superseded != new.superseded \
+               AND NOT EXISTS (SELECT 1 FROM memorysyncapplying) BEGIN \
+               INSERT OR IGNORE INTO memorysyncdirty VALUES (new.memoryid); \
+             END",
+            "CREATE TRIGGER memorysyncrestore AFTER DELETE ON memorymeta BEGIN \
+               UPDATE memorymeta SET superseded = 0 \
+                 WHERE superseded = old.memoryid AND superseded != 0; \
+             END",
+            "CREATE TABLE memorysynccorrection(\
+             source TEXT PRIMARY KEY, replacement TEXT, revision INTEGER NOT NULL, \
+             changeid TEXT NOT NULL, pushed INTEGER NOT NULL CHECK(pushed IN (0, 1)), \
+             orphan INTEGER NOT NULL CHECK(orphan IN (0, 1)))",
+            "CREATE INDEX memorysynccorrectiontarget ON memorysynccorrection(replacement) \
+             WHERE replacement IS NOT NULL",
+            "CREATE INDEX memorysynccorrectionpending ON memorysynccorrection(pushed) \
+             WHERE pushed = 0",
+            "CREATE INDEX memorysynccorrectionorphans ON memorysynccorrection(orphan) \
+             WHERE orphan = 1",
+            "CREATE TRIGGER memorysyncsourcegone AFTER DELETE ON memorysync BEGIN \
+               UPDATE memorysynccorrection SET orphan = 1 WHERE source = old.opid; \
+             END",
+            "CREATE TRIGGER memorysyncsourcechanged AFTER UPDATE OF opid ON memorysync \
+             WHEN old.opid != new.opid BEGIN \
+               UPDATE memorysynccorrection SET orphan = 1 WHERE source = old.opid; \
+               UPDATE memorysynccorrection SET orphan = 0 WHERE source = new.opid; \
+             END",
         ],
     },
 ];

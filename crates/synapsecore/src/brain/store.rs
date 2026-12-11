@@ -184,12 +184,13 @@ impl Brain {
                 "UPDATE memorymeta SET superseded = ? WHERE memoryid = ? AND memoryid != ? \
                      AND scope = 'project' AND project = ? AND superseded = 0"
             } else {
-                "UPDATE memorymeta SET superseded = ? WHERE memoryid = ?"
+                "UPDATE memorymeta SET superseded = ? WHERE memoryid = ? AND memoryid != ?"
             })
             .bind(id)
-            .bind(old);
+            .bind(old)
+            .bind(id);
             if projectonly {
-                update = update.bind(id).bind(project);
+                update = update.bind(project);
             }
             let done = update
                 .execute(&mut *transaction)
@@ -209,16 +210,21 @@ impl Brain {
     /// itself and no command would bring it back.
     pub async fn supersede(&self, old: i64, new: i64) -> Result<bool> {
         anyhow::ensure!(old != new, "a memory cannot supersede itself");
-        anyhow::ensure!(
-            self.memory(new).await?.is_some(),
-            "memory #{new} does not exist"
-        );
+        let _writer = self.writing().await;
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memorymeta WHERE memoryid = ?)")
+                .bind(new)
+                .fetch_one(&mut *transaction)
+                .await?;
+        anyhow::ensure!(exists, "memory #{new} does not exist");
         let done = sqlx::query("UPDATE memorymeta SET superseded = ? WHERE memoryid = ?")
             .bind(new)
             .bind(old)
-            .execute(&self.pool)
+            .execute(&mut *transaction)
             .await
             .with_context(|| format!("could not supersede memory #{old}"))?;
+        transaction.commit().await?;
         Ok(done.rows_affected() > 0)
     }
 
@@ -250,18 +256,32 @@ impl Brain {
         project: &str,
         created: i64,
     ) -> Result<i64> {
-        let body = body.trim();
-        anyhow::ensure!(!body.is_empty(), "memory content cannot be empty");
         let _writer = self.writing().await;
         let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let id =
+            Self::storeforeignin(&mut transaction, body, source, scope, project, created).await?;
+        transaction.commit().await?;
+        Ok(id)
+    }
+
+    pub(crate) async fn storeforeignin(
+        transaction: &mut sqlx::SqliteTransaction<'_>,
+        body: &str,
+        source: &str,
+        scope: MemoryScope,
+        project: &str,
+        created: i64,
+    ) -> Result<i64> {
+        let body = body.trim();
+        anyhow::ensure!(!body.is_empty(), "memory content cannot be empty");
         let result = sqlx::query("INSERT INTO memory(body, source, created) VALUES (?, ?, ?)")
             .bind(body)
             .bind(source)
             .bind(created)
-            .execute(&mut *transaction)
+            .execute(&mut **transaction)
             .await?;
         let id = result.last_insert_rowid();
-        crate::brain::gram::index(&mut transaction, id).await?;
+        crate::brain::gram::index(transaction, id).await?;
         // `native` is 0: this memory was not made on this machine, which is
         // the same distinction an import already draws.
         sqlx::query(
@@ -272,9 +292,8 @@ impl Brain {
         .bind(scope.value())
         .bind(project)
         .bind(created)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await?;
-        transaction.commit().await?;
         Ok(id)
     }
 
@@ -669,14 +688,7 @@ impl Brain {
         if memory.is_some() {
             let _writer = self.writing().await;
             let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-            // Anything this memory replaced comes back. Leaving those rows
-            // pointing at an id that no longer resolves would hide them for
-            // good, with nothing left on the machine to name what replaced
-            // them — deleting a correction has to undo the correction.
-            sqlx::query("UPDATE memorymeta SET superseded = 0 WHERE superseded = ?")
-                .bind(id)
-                .execute(&mut *transaction)
-                .await?;
+            // The metadata deletion also restores memories this row replaced.
             sqlx::query("DELETE FROM memoryorigin WHERE memoryid = ?")
                 .bind(id)
                 .execute(&mut *transaction)

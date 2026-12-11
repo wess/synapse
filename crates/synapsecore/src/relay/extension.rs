@@ -47,6 +47,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../../pi/extensions/synapse/guidance.ts"),
     ),
     (
+        "prompt.ts",
+        include_str!("../../../../pi/extensions/synapse/prompt.ts"),
+    ),
+    (
         "render.ts",
         include_str!("../../../../pi/extensions/synapse/render.ts"),
     ),
