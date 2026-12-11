@@ -1,7 +1,7 @@
-use super::rank::ArmRow;
+use super::rank::{ArmRow, EXPLOREVERY};
 use crate::backend::PolicyState;
 use anyhow::Result;
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use sqlx::{QueryBuilder, Sqlite, SqliteConnection, SqlitePool};
 use std::collections::HashMap;
 
 const ROLLBACKTRIALS: i64 = 4;
@@ -51,13 +51,23 @@ pub(super) async fn arms(
         .collect())
 }
 
-pub(super) async fn sequence(pool: &SqlitePool, kind: &str, context: &str) -> Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM policydecision WHERE kind=? AND context=?")
-        .bind(kind)
-        .bind(context)
-        .fetch_one(pool)
-        .await
-        .map_err(Into::into)
+pub(super) async fn explorationdue(
+    connection: &mut SqliteConnection,
+    kind: &str,
+    context: &str,
+) -> Result<bool> {
+    let window = EXPLOREVERY - 1;
+    sqlx::query_scalar(
+        "SELECT COUNT(*)=? AND COUNT(CASE WHEN mode='explore' THEN 1 END)=0 \
+         FROM (SELECT mode FROM policydecision WHERE kind=? AND context=? ORDER BY id DESC LIMIT ?)",
+    )
+    .bind(window)
+    .bind(kind)
+    .bind(context)
+    .bind(window)
+    .fetch_one(connection)
+    .await
+    .map_err(Into::into)
 }
 
 pub(super) async fn prune(pool: &SqlitePool, now: i64) -> Result<()> {
@@ -65,13 +75,11 @@ pub(super) async fn prune(pool: &SqlitePool, now: i64) -> Result<()> {
         .bind(now - DECISIONDAYS * 86_400)
         .execute(pool)
         .await?;
-    sqlx::query(
-        "DELETE FROM policydecision WHERE id NOT IN \
-         (SELECT id FROM policydecision ORDER BY id DESC LIMIT ?)",
-    )
-    .bind(DECISIONLIMIT)
-    .execute(pool)
-    .await?;
+    // Monotonic IDs let the cap use a primary-key range, even at full retention.
+    sqlx::query("DELETE FROM policydecision WHERE id <= (SELECT MAX(id) FROM policydecision) - ?")
+        .bind(DECISIONLIMIT)
+        .execute(pool)
+        .await?;
     sqlx::query("DELETE FROM policyarm WHERE updated<?")
         .bind(now - ARMRETENTIONDAYS * 86_400)
         .execute(pool)

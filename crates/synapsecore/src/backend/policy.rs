@@ -9,8 +9,7 @@ mod rank;
 mod store;
 
 use self::rank::{
-    ARMTRIALS, EXPLOREVERY, MINCONFIDENCE, WARMUP, confidence, distinct, now, recommend,
-    validaction, validlabel,
+    ARMTRIALS, MINCONFIDENCE, WARMUP, confidence, distinct, now, recommend, validaction, validlabel,
 };
 use super::{Backend, PolicyArm, PolicyChoice, PolicyDecision, PolicyState};
 use anyhow::{Context, Result};
@@ -61,67 +60,74 @@ impl Backend {
                 .iter()
                 .all(|choice| arms.get(choice).is_some_and(|arm| arm.trials >= ARMTRIALS))
             && confidence >= MINCONFIDENCE;
-        let sequence = store::sequence(&self.pool, kind, &context).await? + 1;
-        let exploring = total >= WARMUP
-            && sequence % EXPLOREVERY == 0
-            && choices
-                .iter()
-                .any(|choice| arms.get(choice).map_or(0, |arm| arm.trials) < ARMTRIALS);
         let active = state.enabled && state.disableduntil <= now;
-        let (selected, mode, reason) = if exploring && active {
-            let selected = choices
+        let mut transaction = None;
+        let mut exploration = None;
+        if active && total >= WARMUP {
+            let trials = |choice: &String| arms.get(choice).map_or(0, |arm| arm.trials);
+            if let Some(candidate) = choices
                 .iter()
-                .min_by_key(|choice| arms.get(*choice).map_or(0, |arm| arm.trials))
-                .expect("choices is not empty")
-                .clone();
+                .min_by_key(|choice| trials(choice))
+                .filter(|choice| trials(choice) < ARMTRIALS)
+            {
+                // Check and record exploration under one writer lock across callers.
+                let mut pending = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+                if store::explorationdue(&mut pending, kind, &context).await? {
+                    exploration = Some(candidate);
+                }
+                transaction = Some(pending);
+            }
+        }
+        let (selected, mode, reason) = if let Some(candidate) = exploration {
             (
-                selected,
+                candidate,
                 "explore",
-                "bounded exploration among eligible choices".to_owned(),
+                "bounded exploration among eligible choices",
             )
         } else if ready && active {
-            (
-                recommendation.clone(),
-                "learned",
-                "ranked from local outcomes".to_owned(),
-            )
+            (&recommendation, "learned", "ranked from local outcomes")
         } else if total > 0 {
             (
-                baseline.clone(),
+                baseline,
                 "shadow",
                 if active {
-                    "insufficient evidence; used deterministic fallback".to_owned()
+                    "insufficient evidence; used deterministic fallback"
                 } else {
-                    "policy paused after regression; used deterministic fallback".to_owned()
+                    "policy paused after regression; used deterministic fallback"
                 },
             )
         } else {
             (
-                baseline.clone(),
+                baseline,
                 "baseline",
-                "no local evidence; used deterministic fallback".to_owned(),
+                "no local evidence; used deterministic fallback",
             )
         };
-        let decision = sqlx::query_as::<_, PolicyDecision>(
+        let insert = sqlx::query_as::<_, PolicyDecision>(
       "INSERT INTO policydecision(kind,context,baseline,selected,recommendation,mode,confidence,\
        reason,runid,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING *",
     )
     .bind(kind)
     .bind(&context)
     .bind(baseline)
-    .bind(&selected)
+    .bind(selected)
     .bind(&recommendation)
     .bind(mode)
     .bind(confidence)
     .bind(reason)
     .bind(runid)
     .bind(now)
-    .bind(now)
-    .fetch_one(&self.pool)
-    .await?;
+    .bind(now);
+        let decision = if let Some(mut transaction) = transaction {
+            let decision = insert.fetch_one(&mut *transaction).await?;
+            transaction.commit().await?;
+            decision
+        } else {
+            insert.fetch_one(&self.pool).await?
+        };
         store::prune(&self.pool, now).await?;
         Ok(PolicyChoice {
-            action: selected,
+            action: decision.selected.clone(),
             decision: Some(decision),
         })
     }

@@ -174,12 +174,12 @@ task classes such as code, tests, review, documentation, research, and operation
 It does not store task text. The decision ledger holds only the task class, choice
 names, mode, confidence, duration, and normalized outcome.
 
-The first configured choice remains the deterministic fallback. Learning starts in
-shadow mode, explores at most one in twenty decisions, and makes a learned choice
-only after every eligible option has enough outcomes and the measured advantage is
-large enough. A regression pauses that policy for a day, starts a fresh comparison
-window, and immediately returns selection to the deterministic fallback. No prompt
-or approval is part of this loop.
+The first eligible configured choice remains the deterministic fallback. Learning
+starts in shadow mode, explores at most once in any twenty decisions per policy
+and task class, and makes a learned choice only after every eligible option has
+enough outcomes and the measured advantage is large enough. A regression pauses
+that policy for a day, starts a fresh comparison window, and immediately returns
+selection to the deterministic fallback. The learning loop runs automatically.
 
 Adaptive routing is on by default. The master switch immediately restores deterministic
 selection and stops recording new decisions or outcomes without deleting existing history:
@@ -192,11 +192,11 @@ synapse settings adaptive on
 The same switch is under **Settings → Adaptive routing**. Per-context pause and reset
 controls remain on Activity for narrower intervention.
 
-Capability decisions, runner state, route locality, permissions, and other safety
-boundaries are applied before the policy sees a choice. Learning cannot grant access
-or make an ineligible choice eligible. Run completion supplies a coarse outcome;
-an attached evaluation replaces it with the normalized evaluation score. Route
-transport failures are recorded automatically.
+Capability decisions, runner state, route locality, transport, and permissions
+are applied before the policy sees a choice. Direct route calls use HTTP or HTTPS.
+Unix socket routes are available through harness adapters. Run completion supplies
+a coarse outcome, and an attached evaluation replaces it with the normalized
+evaluation score. Route transport failures are recorded automatically.
 
 The Activity screen shows learned contexts and offers pause, resume, and reset
 controls. The same inspection controls are available without opening the app:
