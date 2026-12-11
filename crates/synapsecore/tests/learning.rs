@@ -497,7 +497,29 @@ async fn migration_from_the_released_schema_preserves_memory() {
         )
         .await
         .unwrap();
+    let correction = brain
+        .rememberscoped(
+            "Corrections survive schema upgrades too.",
+            None,
+            MemoryScope::Global,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(brain.supersede(id, correction).await.unwrap());
+    for statement in [
+        "DROP TRIGGER memorysyncsuperseded",
+        "DROP TRIGGER memorysyncrestore",
+        "DROP TRIGGER memorysyncsourcegone",
+        "DROP TRIGGER memorysyncsourcechanged",
+        "DROP INDEX memorymetareplacement",
+    ] {
+        sqlx::query(statement).execute(brain.pool()).await.unwrap();
+    }
     for table in [
+        "memorysynccorrection",
+        "memorysyncdirty",
+        "memorysyncapplying",
         "memoryevidence",
         "policystate",
         "policyarm",
@@ -549,7 +571,18 @@ async fn migration_from_the_released_schema_preserves_memory() {
         .fetch_one(upgraded.pool())
         .await
         .unwrap();
-    assert_eq!(version, 23);
+    assert_eq!(version, 24);
+    assert_eq!(
+        upgraded.memory(id).await.unwrap().unwrap().superseded,
+        correction
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT memoryid FROM memorysyncdirty")
+            .fetch_one(upgraded.pool())
+            .await
+            .unwrap(),
+        id
+    );
     let backups = synapsecore::database::backupfolder(&path).unwrap();
     assert!(!synapsecore::database::snapshots(&backups).is_empty());
 }

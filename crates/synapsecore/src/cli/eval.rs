@@ -25,7 +25,7 @@ pub fn run(
     let path = file(arguments).context(USAGE)?;
     let raw = std::fs::read_to_string(&path)
         .with_context(|| format!("could not read {}", path.display()))?;
-    let cases = crate::brain::cases(&raw)?;
+    let cases = crate::brain::evalchecks::trials(&raw)?;
     let limit = match value(arguments, "--limit") {
         Some(limit) => limit.parse().context(USAGE)?,
         None => LIMIT,
@@ -37,23 +37,31 @@ pub fn run(
         .map(|floor| floor.parse().context(USAGE))
         .transpose()?;
 
-    let evaluation = runtime.block_on(brain.evaluate(&cases, limit, budget))?;
+    let checked = runtime.block_on(brain.evaluatechecked(cases, limit, budget))?;
+    let evaluation = &checked.evaluation;
     if json {
-        println!("{}", serde_json::to_string_pretty(&evaluation)?);
+        println!("{}", serde_json::to_string_pretty(&checked)?);
     } else {
-        print!("{}", report(&evaluation));
-    }
-    match floor {
-        Some(floor) if evaluation.found < floor => {
-            eprintln!(
-                "found {:.0}% of answers, under the floor of {:.0}%",
-                evaluation.found * 100.0,
-                floor * 100.0
-            );
-            Ok(Outcome::Exit(1))
+        print!("{}", report(evaluation));
+        for check in &checked.checks {
+            for failure in &check.failures {
+                println!("FAIL\t{}\t{failure}", check.query);
+            }
         }
-        _ => Ok(Outcome::Exit(0)),
     }
+    let under = floor.filter(|floor| evaluation.found < *floor);
+    if let Some(floor) = under {
+        eprintln!(
+            "found {:.0}% of answers, under the floor of {:.0}%",
+            evaluation.found * 100.0,
+            floor * 100.0
+        );
+    }
+    let failures = checked
+        .checks
+        .iter()
+        .any(|check| !check.failures.is_empty());
+    Ok(Outcome::Exit(i32::from(under.is_some() || failures)))
 }
 
 pub(super) fn report(evaluation: &Evaluation) -> String {

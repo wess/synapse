@@ -6,6 +6,7 @@
 //! it is allowed to understand lives in [`wire`]; everything it is not lives
 //! in [`record`], behind [`envelope`].
 
+pub mod correction;
 pub mod envelope;
 pub mod op;
 pub mod record;

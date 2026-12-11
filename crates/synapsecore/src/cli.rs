@@ -14,6 +14,7 @@ mod layers;
 mod learning;
 mod memory;
 mod mux;
+mod prompt;
 mod relay;
 mod remove;
 mod savings;
@@ -22,6 +23,7 @@ mod session;
 mod shell;
 mod skills;
 mod sources;
+mod syncing;
 pub(crate) mod tokens;
 mod wrap;
 

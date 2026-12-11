@@ -44,13 +44,17 @@ impl Key {
 /// Seal a record for storage under `uid`.
 pub fn seal(key: &Key, uid: &str, record: &Record) -> Result<Vec<u8>> {
     let plain = serde_json::to_vec(record).context("could not encode the record to seal")?;
+    encrypt(key, uid, &plain)
+}
+
+pub(crate) fn encrypt(key: &Key, uid: &str, plain: &[u8]) -> Result<Vec<u8>> {
     let cipher = XChaCha20Poly1305::new(key.bytes().into());
     let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
     let sealed = cipher
         .encrypt(
             &nonce,
             Payload {
-                msg: &plain,
+                msg: plain,
                 aad: uid.as_bytes(),
             },
         )
@@ -65,6 +69,11 @@ pub fn seal(key: &Key, uid: &str, record: &Record) -> Result<Vec<u8>> {
 
 /// Open an envelope stored under `uid`.
 pub fn open(key: &Key, uid: &str, sealed: &[u8]) -> Result<Record> {
+    let plain = decrypt(key, uid, sealed)?;
+    serde_json::from_slice(&plain).context("the envelope opened but did not hold a record")
+}
+
+pub(crate) fn decrypt(key: &Key, uid: &str, sealed: &[u8]) -> Result<Vec<u8>> {
     let (&version, rest) = sealed
         .split_first()
         .ok_or_else(|| anyhow!("the envelope is empty"))?;
@@ -79,7 +88,7 @@ pub fn open(key: &Key, uid: &str, sealed: &[u8]) -> Result<Record> {
 
     let (nonce, body) = rest.split_at(NONCE);
     let cipher = XChaCha20Poly1305::new(key.bytes().into());
-    let plain = cipher
+    cipher
         .decrypt(
             XNonce::from_slice(nonce),
             Payload {
@@ -89,9 +98,7 @@ pub fn open(key: &Key, uid: &str, sealed: &[u8]) -> Result<Record> {
         )
         // Either the key is wrong or the bytes were altered, and the caller
         // cannot act differently on the difference.
-        .map_err(|_| anyhow!("could not open the envelope with this key"))?;
-
-    serde_json::from_slice(&plain).context("the envelope opened but did not hold a record")
+        .map_err(|_| anyhow!("could not open the envelope with this key"))
 }
 
 #[cfg(test)]

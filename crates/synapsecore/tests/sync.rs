@@ -12,6 +12,9 @@ use synapsecore::brain::{Brain, MemoryScope};
 use synapsecore::sync;
 use tempfile::TempDir;
 
+#[path = "sync/relay.rs"]
+mod relay;
+
 async fn store() -> (Brain, TempDir) {
     let directory = tempfile::tempdir().unwrap();
     let brain = Brain::open(directory.path().join("brain.db"))

@@ -88,7 +88,7 @@ pub fn opid(record: &Record) -> String {
     digest(hasher)
 }
 
-fn digest(hasher: Sha256) -> String {
+pub(crate) fn digest(hasher: Sha256) -> String {
     format!("{:x}", hasher.finalize())
 }
 

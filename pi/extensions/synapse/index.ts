@@ -16,6 +16,7 @@ import { binary } from "./binary.ts";
 import { connect } from "./client.ts";
 import { commands } from "./commands.ts";
 import { guidance } from "./guidance.ts";
+import { prompt } from "./prompt.ts";
 import { notice } from "./session.ts";
 import { tools } from "./tools.ts";
 
@@ -44,6 +45,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   tools(pi, client);
   guidance(pi, client);
   notice(pi, command, root);
+  prompt(pi, command, root);
   commands(pi, client, command, root);
 
   // Shutdown covers quit, reload, and session replacement. A fresh runtime
