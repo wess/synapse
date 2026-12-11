@@ -774,6 +774,22 @@ async fn concurrent_ticks_claim_one_trigger_once() {
 #[tokio::test]
 async fn routes_apply_the_configured_model_and_bound_chunked_responses() {
     let (_folder, routed) = backend().await;
+    routed
+        .putroute("adapter", "unix:///tmp/synapse-test.sock", "", 0, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        routed.selectroute(Some(true)).await.unwrap().unwrap().name,
+        "adapter"
+    );
+    let error = routed.callroute(Some(true), json!({})).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Unix routes require a harness adapter")
+    );
+    assert!(routed.policydecisions(1).await.unwrap().is_empty());
+
     let (endpoint, received) = jsonserver();
     routed
         .putroute("local", &endpoint, "configured", 1, true)
@@ -791,7 +807,11 @@ async fn routes_apply_the_configured_model_and_bound_chunked_responses() {
     let decision = &routed.policydecisions(1).await.unwrap()[0];
     assert_eq!(decision.kind, "route");
     assert_eq!(decision.context, "default");
+    assert_eq!(decision.baseline, "local");
+    assert_eq!(decision.selected, "local");
     assert_eq!(decision.reward, Some(1.0));
+    let error = routed.callroute(Some(false), json!({})).await.unwrap_err();
+    assert!(error.to_string().contains("no route is available"));
 
     let (_folder, routed) = backend().await;
     let endpoint = oversizedserver();
@@ -847,6 +867,60 @@ async fn policy_learns_quietly_and_rolls_back_a_regression() {
     let fallback = backend.choose("route", "code", &choices, "").await.unwrap();
     assert_eq!(fallback.action, "baseline");
     assert_eq!(fallback.decision.unwrap().mode, "shadow");
+}
+
+#[tokio::test]
+async fn policy_explores_at_the_retention_cap_with_concurrent_calls() {
+    let (folder, backend) = backend().await;
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(folder.path().join("brain.db")),
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE rows(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM rows WHERE n<50000)
+         INSERT INTO policydecision(kind,context,baseline,selected,recommendation,mode,created,updated)
+         SELECT 'route','code','baseline','baseline','baseline','shadow',unixepoch(),unixepoch()
+         FROM rows",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO policyarm(kind,context,action,trials,reward,updated)
+         VALUES('route','code','baseline',20,20,unixepoch())",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let peer = Backend::open(folder.path().join("brain.db")).await.unwrap();
+    let choices = ["baseline".to_owned(), "new".to_owned()];
+    let (first, second) = tokio::join!(
+        backend.choose("route", "code", &choices, ""),
+        peer.choose("route", "code", &choices, ""),
+    );
+    let mut decisions = [
+        first.unwrap().decision.unwrap(),
+        second.unwrap().decision.unwrap(),
+    ];
+    decisions.sort_by_key(|decision| decision.id);
+    assert_eq!(decisions[0].mode, "explore");
+    assert_eq!(decisions[0].selected, "new");
+    assert_eq!(decisions[1].mode, "shadow");
+    assert_eq!(decisions[1].selected, "baseline");
+
+    for _ in 0..18 {
+        let choice = backend.choose("route", "code", &choices, "").await.unwrap();
+        assert_eq!(choice.decision.unwrap().mode, "shadow");
+    }
+    let choice = backend.choose("route", "code", &choices, "").await.unwrap();
+    assert_eq!(choice.decision.unwrap().mode, "explore");
+    let retained: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM policydecision")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(retained, 50_000);
 }
 
 #[tokio::test]

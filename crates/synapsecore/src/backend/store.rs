@@ -931,11 +931,13 @@ impl Backend {
     ) -> Result<serde_json::Value> {
         let mut routes = self.routes().await?;
         routes.retain(|route| route.enabled && local.is_none_or(|local| route.local == local));
+        anyhow::ensure!(!routes.is_empty(), "no route is available");
+        routes.retain(|route| !route.endpoint.starts_with("unix://"));
+        anyhow::ensure!(!routes.is_empty(), "Unix routes require a harness adapter");
         let choices = routes
             .iter()
             .map(|route| route.name.clone())
             .collect::<Vec<_>>();
-        anyhow::ensure!(!choices.is_empty(), "no route is available");
         let runid = body
             .get("runid")
             .and_then(serde_json::Value::as_str)
@@ -946,10 +948,6 @@ impl Backend {
             .into_iter()
             .find(|route| route.name == choice.action)
             .context("selected route is unavailable")?;
-        anyhow::ensure!(
-            !route.endpoint.starts_with("unix://"),
-            "Unix routes require a harness adapter"
-        );
         let started = std::time::Instant::now();
         let result: Result<serde_json::Value> = async {
             let mut body: serde_json::Value = serde_json::from_str(&cleanjson(body)?)?;
