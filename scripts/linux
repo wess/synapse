@@ -1,0 +1,65 @@
+#!/bin/sh
+# Build the static Linux CLI for this machine's architecture, package it the
+# way scripts/install.sh downloads it, and prove it in real containers: two
+# distributions, and two containers sharing one named volume at once.
+#
+#   scripts/linux             build, package, and check into dist/
+#
+# Needs musl-tools (musl-gcc) and docker. Used by CI and by the Release
+# workflow, so what is released is what was checked.
+set -eu
+
+case "$(uname -m)" in
+x86_64 | amd64) arch=x86_64 ;;
+aarch64 | arm64) arch=aarch64 ;;
+*) echo "no Linux build for $(uname -m)" >&2; exit 1 ;;
+esac
+target="$arch-unknown-linux-musl"
+asset="synapse-linux-$arch.tar.gz"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version="$(sed -n 's/^version = "\([0-9][^"]*\)".*/\1/p' "$root/crates/synapsecore/Cargo.toml" | head -1)"
+
+# cc-rs would otherwise reach for the glibc compiler, and the bundled SQLite
+# would link against headers that do not match the libc it ends up with.
+export "CC_$(printf '%s' "$target" | tr '-' '_')=musl-gcc"
+(cd "$root/crates/synapsecore" && cargo build --locked --release --target "$target" --bin synapse-cli)
+
+dist="$root/dist"
+mkdir -p "$dist"
+cp "$root/crates/synapsecore/target/$target/release/synapse-cli" "$dist/synapse"
+tar -C "$dist" -czf "$dist/$asset" synapse
+(cd "$dist" && sha256sum "$asset" >"$asset.sha256")
+
+check() {
+	docker run --rm -v "$dist:/dist:ro" -v "$root/scripts:/scripts:ro" "$@"
+}
+for image in alpine:3.20 debian:bookworm-slim; do
+	check -e SYNAPSE_DATA=/synapse "$image" sh -c "
+		sh /scripts/install.sh --archive /dist/$asset --data /synapse >/dev/null
+		synapse version | grep -qx 'synapse $version'
+		echo 'release check' | synapse memory add --global >/dev/null
+		synapse memory list release | grep -q 'release check'
+		synapse container status | grep -q 'Filesystem   overlay (container layer)'"
+	echo "ok: $image"
+done
+
+# Two containers on one volume: one holds a session open while the other
+# writes, reads, and joins. The open session must survive the other joining,
+# which is what a process id compared across containers used to break.
+volume="synapsecheck$$"
+init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}'
+done='{"jsonrpc":"2.0","method":"notifications/initialized"}'
+trap 'docker rm -f synapseholder >/dev/null 2>&1; docker volume rm -f "$volume" >/dev/null 2>&1' EXIT
+docker run -d --name synapseholder -v "$dist:/dist:ro" -v "$root/scripts:/scripts:ro" \
+	-v "$volume:/synapse" -e SYNAPSE_DATA=/synapse alpine:3.20 sh -c "
+		sh /scripts/install.sh --archive /dist/$asset --data /synapse >/dev/null
+		echo 'written in the first container' | synapse memory add --global >/dev/null
+		(printf '%s\n' '$init' '$done'; sleep 120) | synapse mcp >/dev/null 2>&1" >/dev/null
+sleep 5
+check -v "$volume:/synapse" -e SYNAPSE_DATA=/synapse debian:bookworm-slim sh -c "
+	sh /scripts/install.sh --archive /dist/$asset --data /synapse >/dev/null
+	synapse memory list first | grep -q 'written in the first container'
+	(printf '%s\n' '$init' '$done'; sleep 2) | synapse mcp >/dev/null 2>&1
+	synapse container status | grep -q 'Filesystem   ext4 (local disk)'
+	synapse container status | grep -q 'Elsewhere    1 open sessions'"
+echo "ok: shared volume"

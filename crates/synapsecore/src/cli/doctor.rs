@@ -20,6 +20,9 @@ pub struct Report {
     pub version: &'static str,
     pub paths: Paths,
     pub store: Store,
+    /// What the data folder sits on. A store on a share or in a container's
+    /// own layer works until it does not, so it is said before it matters.
+    pub storage: Option<crate::files::storage::Storage>,
     pub tools: Vec<Tool>,
     pub skills: Skills,
     /// What Synapse puts into a session before the first turn. Here because it
@@ -176,6 +179,14 @@ fn print(report: &Report) {
     if let Some(drift) = &report.store.drift {
         println!("  Drift          {}", drift.line());
     }
+    if let Some(storage) = &report.storage {
+        if !storage.filesystem.is_empty() {
+            println!("  Filesystem     {}", storage.filesystem);
+        }
+        if let Some(advice) = storage.advice() {
+            println!("  Warning        {advice}");
+        }
+    }
 
     if !report.context.is_empty() {
         println!();
@@ -292,6 +303,7 @@ fn collect() -> Report {
             crashlog: shown(&crate::crashes::path()),
         },
         store: store(database.as_deref().ok()),
+        storage: data.as_deref().ok().map(crate::files::storage::probe),
         tools: home.as_deref().map(tools).unwrap_or_default(),
         context: context(),
         skills: home.as_deref().map(skills).unwrap_or_else(|_| Skills {

@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use sqlx::SqlitePool;
 use std::path::Path;
 
-pub const LATEST: i64 = 24;
+pub const LATEST: i64 = 25;
 
 /// The vault's own schema, in its own file. One table today, with the numbered
 /// migration around it anyway: the day it grows a column is not the day to
@@ -610,6 +610,17 @@ const MIGRATIONS: &[Migration] = &[
                UPDATE memorysynccorrection SET orphan = 1 WHERE source = old.opid; \
                UPDATE memorysynccorrection SET orphan = 0 WHERE source = new.opid; \
              END",
+        ],
+    },
+    Migration {
+        version: 25,
+        statements: &[
+            // Which process table a stored process id belongs to. Containers
+            // sharing one data volume each number their own processes, so an
+            // id alone cannot be asked about. Empty is a row from before, and
+            // reads as local, which it was.
+            "ALTER TABLE meshworker ADD COLUMN host TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE presence ADD COLUMN host TEXT NOT NULL DEFAULT ''",
         ],
     },
 ];

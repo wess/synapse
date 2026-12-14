@@ -181,3 +181,33 @@ async fn an_ended_session_is_forgotten_a_day_after_it_ended_not_after_it_last_sp
     assert!(!ids.contains(&old));
     assert!(ids.contains(&recent));
 }
+
+#[tokio::test]
+async fn a_session_from_another_container_is_not_ended_by_a_process_id_that_means_nothing_here() {
+    let folder = tempfile::tempdir().unwrap();
+    let brain = Brain::open(folder.path().join("brain.db")).await.unwrap();
+    let pool = brain.pool();
+    let (quiet, silent) = (exited("quiet"), exited("silent"));
+    join(pool, &quiet, "test", "/quiet").await.unwrap();
+    join(pool, &silent, "test", "/silent").await.unwrap();
+    // Both joined from another process table: their ids name nothing here.
+    sqlx::query("UPDATE presence SET host = 'linux:elsewhere:1', ended = 0")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE presence SET seen = ? WHERE id = ?")
+        .bind(now() - FOREIGNSILENCE - 1)
+        .bind(&silent)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    join(pool, &running("local"), "test", "/elsewhere")
+        .await
+        .unwrap();
+
+    let rows = sessions(pool).await.unwrap();
+    let state = |id: &str| rows.iter().find(|row| row.id == id).unwrap().online();
+    assert!(state(&quiet), "its own side decides when it has ended");
+    assert!(!state(&silent), "a removed container never says goodbye");
+}

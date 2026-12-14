@@ -50,7 +50,18 @@ type AgentRow = (
 
 /// One worker row: name, role, status, process id, directory, log path,
 /// restarts, whether it is kept alive, and the session supervising it.
-type WorkerRow = (String, String, String, i64, String, String, i64, i64, i64);
+type WorkerRow = (
+    String,
+    String,
+    String,
+    i64,
+    String,
+    String,
+    i64,
+    i64,
+    i64,
+    String,
+);
 
 #[derive(Clone)]
 pub struct Mesh {
@@ -441,12 +452,13 @@ impl Mesh {
     pub async fn saveworker(&self, worker: &WorkerRecord) -> Result<()> {
         sqlx::query(
             "INSERT INTO meshworker(name, role, program, arguments, directory, keepalive, \
-             session, supervisor, process, log, status, restarts, created) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'starting', 0, ?) \
+             session, supervisor, host, process, log, status, restarts, created) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'starting', 0, ?) \
              ON CONFLICT(name) DO UPDATE SET \
              role = excluded.role, program = excluded.program, arguments = excluded.arguments, \
              directory = excluded.directory, keepalive = excluded.keepalive, \
-             session = excluded.session, supervisor = excluded.supervisor, log = excluded.log",
+             session = excluded.session, supervisor = excluded.supervisor, host = excluded.host, \
+             log = excluded.log",
         )
         .bind(&worker.name)
         .bind(&worker.role)
@@ -456,6 +468,7 @@ impl Mesh {
         .bind(worker.keepalive as i64)
         .bind(&worker.session)
         .bind(worker.supervisor as i64)
+        .bind(&worker.host)
         .bind(&worker.log)
         .bind(now()?)
         .execute(&self.pool)
@@ -545,7 +558,7 @@ impl Mesh {
     pub async fn workers(&self) -> Result<Vec<WorkerView>> {
         let rows: Vec<WorkerRow> = sqlx::query_as(
             "SELECT name, role, status, process, directory, log, restarts, keepalive, \
-             supervisor FROM meshworker ORDER BY name",
+             supervisor, host FROM meshworker ORDER BY name",
         )
         .fetch_all(&self.pool)
         .await
@@ -553,7 +566,18 @@ impl Mesh {
         Ok(rows
             .into_iter()
             .map(
-                |(name, role, status, process, directory, log, restarts, keepalive, supervisor)| {
+                |(
+                    name,
+                    role,
+                    status,
+                    process,
+                    directory,
+                    log,
+                    restarts,
+                    keepalive,
+                    supervisor,
+                    host,
+                )| {
                     WorkerView {
                         name,
                         role,
@@ -564,6 +588,7 @@ impl Mesh {
                         directory,
                         log,
                         supervisor: supervisor as u32,
+                        host,
                     }
                 },
             )
@@ -630,6 +655,8 @@ pub struct WorkerRecord {
     pub keepalive: bool,
     pub session: Option<String>,
     pub supervisor: u32,
+    /// [`crate::relay::process::host`] of the supervisor.
+    pub host: String,
     pub log: String,
 }
 

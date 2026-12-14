@@ -64,12 +64,19 @@ pub fn connect(arguments: &[OsString]) -> Result<Outcome> {
             })
             .collect(),
     };
-    anyhow::ensure!(
-        !chosen.is_empty(),
-        "no tool matches `{}`; this machine has {}\n\n{USAGE}",
-        wanted.unwrap_or_default(),
-        known.join(", ")
-    );
+    if chosen.is_empty() {
+        match &wanted {
+            Some(name) => anyhow::bail!(
+                "no tool matches `{name}`; Synapse knows {}\n\n{USAGE}",
+                known.join(", ")
+            ),
+            None => anyhow::bail!(
+                "none of the tools Synapse knows ({}) is installed here; install one and run \
+                 `synapse connect` again",
+                known.join(", ")
+            ),
+        }
+    }
 
     let runtime = tokio::runtime::Runtime::new()?;
     let mut failed = false;

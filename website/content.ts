@@ -17,6 +17,7 @@ import { sources } from "./docs/sources";
 import { troubleshoot } from "./docs/troubleshoot";
 import { vault } from "./docs/vault";
 import { connect } from "./tutorials/connect";
+import { containerstutorial } from "./tutorials/containers";
 import { continuity } from "./tutorials/continuity";
 import { curate } from "./tutorials/curate";
 import { tutorials } from "./tutorials/index";
@@ -52,6 +53,7 @@ export const pages: Page[] = [
   tutorials,
   connect,
   continuity,
+  containerstutorial,
   curate,
   secrets,
   skillstutorial,

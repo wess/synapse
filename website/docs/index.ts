@@ -48,7 +48,7 @@ export const overview: Page = {
       <dt>I want to use Synapse now.</dt>
       <dd>Follow <a href="../tutorials/connect/">Install and connect your first tools</a>. It covers download, first launch, the CLI, supported harnesses, and a working recall check.</dd>
       <dt>I run my tools in a VS Code devcontainer.</dt>
-      <dd>Follow <a href="devcontainer/">the devcontainer guide</a> to connect to your host's project memory over SSH.</dd>
+      <dd>Follow <a href="devcontainer/">the devcontainer guide</a> to connect to your host's project memory over SSH, or <a href="containers/">keep the store on a Docker volume</a> and install nothing on the host.</dd>
       <dt>I use a different coding harness.</dt>
       <dd>See <a href="harnesses/">supported and custom harnesses</a>. Create a <code>.synapse/tools/mytool.toml</code> descriptor, connect it, and contribute it through a PR.</dd>
       <dt>I want to manage Synapse from the app.</dt>

@@ -143,6 +143,7 @@ impl Supervisor {
                 keepalive: spec.keepalive,
                 session: spec.session.clone(),
                 supervisor: std::process::id(),
+                host: process::host().to_owned(),
                 log: log.display().to_string(),
             })
             .await;
@@ -176,6 +177,11 @@ impl Supervisor {
                 let Some(worker) = mesh.worker(name).await? else {
                     return Ok(false);
                 };
+                anyhow::ensure!(
+                    process::here(&worker.host),
+                    "`{name}` belongs to a Synapse session in another container or on another \
+                     machine sharing this store; stop it from there"
+                );
                 anyhow::ensure!(
                     !process::alive(worker.supervisor),
                     "`{name}` belongs to another Synapse session; stop it from there"
@@ -389,7 +395,9 @@ fn backoff(n: i64) -> Duration {
 pub async fn reapstrays(mesh: &Mesh) -> Result<Vec<WorkerView>> {
     let mut reaped = Vec::new();
     for worker in mesh.workers().await? {
-        if process::alive(worker.supervisor) {
+        // A process id from another process table names nothing here, or
+        // names somebody else's process. Its own side reaps it.
+        if !process::here(&worker.host) || process::alive(worker.supervisor) {
             continue;
         }
         process::terminate(worker.process);
@@ -634,17 +642,7 @@ mod tests {
     #[tokio::test]
     async fn a_worker_left_by_a_dead_session_is_reaped_and_a_live_one_is_left_alone() {
         let (mesh, _directory) = mesh().await;
-        let record = |name: &str, supervisor: u32| WorkerRecord {
-            name: name.to_owned(),
-            role: "worker".to_owned(),
-            program: "/usr/bin/true".to_owned(),
-            arguments: Vec::new(),
-            directory: "/tmp".to_owned(),
-            keepalive: true,
-            session: None,
-            supervisor,
-            log: String::new(),
-        };
+        let record = |name: &str, supervisor: u32| record(name, supervisor, "");
         // Process id 0 is never a live process, so it stands in for a session
         // that is gone.
         mesh.saveworker(&record("orphan", 0)).await.unwrap();
@@ -659,5 +657,53 @@ mod tests {
         let remaining = mesh.workers().await.unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].name, "owned");
+    }
+
+    fn record(name: &str, supervisor: u32, host: &str) -> WorkerRecord {
+        WorkerRecord {
+            name: name.to_owned(),
+            role: "worker".to_owned(),
+            program: "/usr/bin/true".to_owned(),
+            arguments: Vec::new(),
+            directory: "/tmp".to_owned(),
+            keepalive: true,
+            session: None,
+            supervisor,
+            host: host.to_owned(),
+            log: String::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_worker_from_another_process_table_is_never_reaped_or_stopped_from_here() {
+        let (mesh, _directory) = mesh().await;
+        // Process id 0 reads as dead here. Recorded by another container, it
+        // means nothing here, and signalling it could hit a stranger.
+        let elsewhere = "linux:another-kernel:4026531836";
+        mesh.saveworker(&record("remote", 0, elsewhere))
+            .await
+            .unwrap();
+        mesh.workerstate("remote", "running", 1, 0).await.unwrap();
+
+        assert!(reapstrays(&mesh).await.unwrap().is_empty());
+        let error = Supervisor::default()
+            .stop(&mesh, "remote")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("another container"), "{error}");
+
+        let remaining = mesh.workers().await.unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].host, elsewhere);
+    }
+
+    #[tokio::test]
+    async fn a_new_worker_records_the_process_table_it_runs_in() {
+        let (mesh, _directory) = mesh().await;
+        mesh.saveworker(&record("here", std::process::id(), process::host()))
+            .await
+            .unwrap();
+        assert_eq!(mesh.workers().await.unwrap()[0].host, process::host());
     }
 }

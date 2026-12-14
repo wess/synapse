@@ -513,6 +513,7 @@ async fn migration_from_the_released_schema_preserves_memory() {
         "DROP TRIGGER memorysyncsourcegone",
         "DROP TRIGGER memorysyncsourcechanged",
         "DROP INDEX memorymetareplacement",
+        "ALTER TABLE meshworker DROP COLUMN host",
     ] {
         sqlx::query(statement).execute(brain.pool()).await.unwrap();
     }
@@ -571,7 +572,7 @@ async fn migration_from_the_released_schema_preserves_memory() {
         .fetch_one(upgraded.pool())
         .await
         .unwrap();
-    assert_eq!(version, 24);
+    assert_eq!(version, 25);
     assert_eq!(
         upgraded.memory(id).await.unwrap().unwrap().superseded,
         correction

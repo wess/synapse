@@ -169,6 +169,33 @@ jobs:
           echo "synapse=$app synapsecore=$cli"
           test "$app" = "$cli"
 
+  # The static Linux CLI the Release workflow ships, checked the way people
+  # run it: installed by scripts/install.sh into Alpine and Debian, and two
+  # containers sharing one named volume at once.
+  containers:
+    name: linux cli · ${{ matrix.arch }}, in containers
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          targets: ${{ matrix.arch }}-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: crates/synapsecore
+          key: musl
+      - name: Install musl
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - name: Build and check in containers
+        run: scripts/linux
+
   # The sync server, built the way somebody self-hosting would build it: Linux,
   # no desktop dependency graph, no macOS. The
   # workspace-level jobs cannot check this — synapseserve is its own workspace

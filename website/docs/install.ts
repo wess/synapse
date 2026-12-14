@@ -26,14 +26,17 @@ export const install: Page = {
     <ul>
       <li>macOS desktop: Apple-silicon Mac running macOS 13 or later.</li>
       <li>Windows desktop: a Windows x64 machine with Direct3D 11.</li>
-      <li>Linux CLI and MCP server: a current stable Rust toolchain and a C compiler/linker to build from source.</li>
+      <li>Linux CLI and MCP server: x86_64 or aarch64, any distribution. Release builds are static; building from source needs a current stable Rust toolchain and a C compiler/linker.</li>
       <li>At least one supported tool on <code>PATH</code>: Codex, Claude Code, pi, or Ainz.</li>
       <li>A writable <code>~/.local/bin</code>, or a custom path supplied through <code>SYNAPSE_BIN</code>.</li>
     </ul>
 
     <h2 id="linux">Install on Linux</h2>
-    <p>Linux supports the CLI and MCP server through <code>synapsecore</code>. This build does not depend on the desktop UI. Release downloads contain the macOS app and Windows installer; build the Linux version from the <a href="https://github.com/wess/synapse">source repository</a>.</p>
-    <p>From the repository root, run:</p>
+    <p>Linux supports the CLI and MCP server through <code>synapsecore</code>. This build does not depend on the desktop UI. Each release includes static builds for x86_64 and aarch64 that run on Debian, Ubuntu, Alpine, and other distributions. The installer downloads the build for this machine, checks it against the release's published SHA-256, and installs it:</p>
+    ${code("shell", `curl -fsSL https://raw.githubusercontent.com/wess/synapse/main/scripts/install.sh | sh
+synapse connect
+synapse status`)}
+    <p>It installs to <code>/usr/local/bin</code> with root or passwordless <code>sudo</code>, and to <code>~/.local/bin</code> otherwise. <code>--version &lt;x.y.z&gt;</code> pins a release, and <code>--bin &lt;folder&gt;</code> chooses where the binary goes. To build from the <a href="https://github.com/wess/synapse">source repository</a> instead, run this from the repository root:</p>
     ${code("shell", `cargo build --release --locked --manifest-path crates/synapsecore/Cargo.toml
 ./crates/synapsecore/target/release/synapse-cli install
 export PATH="$HOME/.local/bin:$PATH"
@@ -99,8 +102,13 @@ synapse version`)}
     </table>
     <p>Before changing a tool store or instruction file, Synapse creates a sibling <code>.synapsebackup</code>. If either half of setup fails, both files are restored.</p>
 
-    <h2 id="devcontainers">Connect a VS Code devcontainer</h2>
-    <p>Install Synapse on the macOS or Linux host. From the host checkout, run <code>synapse devcontainer setup</code>, merge the generated settings into the devcontainer configuration, and rebuild. Inside the container, your existing agent CLI uses OpenSSH to reach the approved project's memory. Follow the <a href="../devcontainer/">devcontainer setup guide</a>.</p>
+    <h2 id="devcontainers">Use Synapse with containers and devcontainers</h2>
+    <p>There are two setups, and they differ in where the memory lives:</p>
+    <ul>
+      <li><strong>Host store over SSH.</strong> Install Synapse on the macOS or Linux host. From the host checkout, run <code>synapse devcontainer setup</code>, merge the generated settings, and rebuild. Inside the container, agents reach one approved project's memory over OpenSSH. Follow the <a href="../devcontainer/">devcontainer setup guide</a>.</li>
+      <li><strong>Store on a Docker volume.</strong> Install nothing on the host. Each container installs Synapse and keeps the store on a named volume that every container mounting it shares. Run <code>synapse container setup</code> for the configuration, and read <a href="../containers/">Synapse in containers</a>.</li>
+    </ul>
+    <p>The <a href="../../tutorials/containers/">containers tutorial</a> walks through both.</p>
 
     <h2 id="guidance">Use one shared guidance file</h2>
     <p>Open <strong>Settings → Shared guidance</strong>. <strong>Open shared guidance</strong> edits the central <code>SOUL.md</code>. <strong>Sync pointers</strong> creates it if needed and refreshes every global pointer while preserving every line outside Synapse's managed blocks.</p>

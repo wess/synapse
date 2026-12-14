@@ -2,6 +2,7 @@ mod atomic;
 pub(crate) use atomic::replace as atomicreplace;
 mod index;
 mod rollback;
+pub mod storage;
 mod validate;
 
 pub(crate) use atomic::copy as atomiccopy;

@@ -227,10 +227,43 @@ jobs:
             dist/${{ needs.check-version.outputs.version }}/synapse.*.windows.x64.exe
             dist/${{ needs.check-version.outputs.version }}/sha256sums.txt
 
-  # Publish only after both platform builds have uploaded.
+  # The CLI for Linux: containers, devcontainers, and servers. Static musl so
+  # one binary runs on Debian, Ubuntu, and Alpine alike, built natively on each
+  # architecture rather than cross-compiled. `scripts/install.sh` downloads
+  # these by name, so the asset names are an interface.
+  linux:
+    needs: [check-version, create-release]
+    if: needs.check-version.outputs.changed == 'true'
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: "v${{ needs.check-version.outputs.version }}"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          targets: ${{ matrix.arch }}-unknown-linux-musl
+      - name: Install musl
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - name: Build and check in containers
+        run: scripts/linux
+      - name: Upload
+        run: |
+          ASSET="synapse-linux-${{ matrix.arch }}.tar.gz"
+          gh release upload "v${{ needs.check-version.outputs.version }}" "dist/${ASSET}" "dist/${ASSET}.sha256" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Publish only after every platform build has uploaded.
   publish:
     runs-on: ubuntu-latest
-    needs: [check-version, build, windows]
+    needs: [check-version, build, windows, linux]
     # `!cancelled()` rather than `always()`: always() is also true for a
     # cancelled run, which would publish a release whose remaining jobs were
     # deliberately stopped.
@@ -239,6 +272,7 @@ jobs:
       && needs.check-version.outputs.changed == 'true'
       && needs.build.result == 'success'
       && needs.windows.result == 'success'
+      && needs.linux.result == 'success'
     steps:
       - name: Publish the release
         run: gh release edit "v${{ needs.check-version.outputs.version }}" --draft=false --repo "$GITHUB_REPOSITORY"

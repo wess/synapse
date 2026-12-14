@@ -4,6 +4,10 @@ Install Synapse on the macOS or Linux host. Inside the container, your existing
 agent CLI uses the OpenSSH client to recall, read, and save memory for the host
 project you approve. Those writes appear in the host's Synapse store.
 
+This is one of two ways to run Synapse with containers. To install nothing on
+the host and keep the store on a Docker volume shared by your containers
+instead, see [Synapse in containers](containers.md).
+
 ## Set it up
 
 1. Enable the host's OpenSSH service for your account. On macOS, open **System

@@ -9,7 +9,7 @@ export const cli: Page = {
   toc: [
     { label: "Invocation", id: "invocation" },
     { label: "Application and server", id: "application" },
-    { label: "Devcontainers", id: "devcontainers" },
+    { label: "Containers", id: "devcontainers" },
     { label: "Shell environments", id: "shell" },
     { label: "Vault and scope", id: "vault" },
     { label: "Memory", id: "memory" },
@@ -32,9 +32,11 @@ export const cli: Page = {
     ${command("launch", "synapse launch &lt;claude|codex|pi&gt; [options] [-- &lt;flags&gt;]", "Start a coding tool with Synapse already in place: memory and the vault reachable over MCP, this folder's vault variables in its environment, and the project root it should treat as home. Everything after a bare <code>--</code> is passed to the tool untouched. A tool Synapse is not connected to is wired for the life of the process, so this works before setup has ever run and writes nothing into the tool's own configuration. Options: <code>--directory</code>, <code>--model</code>, <code>--allow-tool</code> (repeatable), <code>--strict</code>, <code>--no-vault</code>, <code>--skip-permissions</code>, <code>--as &lt;name&gt;</code> with <code>--role</code>, <code>--task</code>, and <code>--channel</code> to join the mesh as well, and <code>--print</code> to show the resolved command and environment names without running anything. Refuses on any scope warning, and never prints a secret value.")}
     ${command("status", "synapse status [folder] [--json]", "Show the resolved folder, available environment names, discovered scope states, warnings, ambient readiness, and detected shell hook. Reports which value store this machine uses and never a value. The folder defaults to the current directory.")}
 
-    <h2 id="devcontainers">Devcontainers</h2>
-    <p>Run both commands on the macOS or Linux SSH host. See the <a href="../devcontainer/">devcontainer setup guide</a> for prerequisites, mounts, and networking.</p>
+    <h2 id="devcontainers">Containers</h2>
+    <p>Run the <code>devcontainer</code> commands on the macOS or Linux SSH host. See the <a href="../devcontainer/">devcontainer setup guide</a> for prerequisites, mounts, and networking. The <code>container</code> commands are for a store kept on a Docker volume instead; see <a href="../containers/">Synapse in containers</a>.</p>
     ${command("devcontainer setup", "synapse devcontainer setup [--project &lt;folder&gt;] [--host &lt;name&gt;] [--port &lt;n&gt;] [--host-key &lt;file&gt;]", "Create or refresh one project's SSH grant. The project defaults to the current checkout, the address to <code>host.docker.internal</code>, and the SSH port to <code>22</code>. <code>--host-key</code> selects a trusted Ed25519 public host key file. The command prints the grant ID to stderr and a devcontainer JSON snippet to stdout.")}
+    ${command("container setup", "synapse container setup [--volume &lt;name&gt;] [--path &lt;dir&gt;] [--format &lt;devcontainer|compose|run&gt;]", "Print configuration that keeps the Synapse store on a named Docker volume: the mount, <code>SYNAPSE_DATA</code>, and an install command pinned to this version. Defaults to the <code>synapse</code> volume at <code>/synapse</code>. It writes nothing and never calls Docker. See <a href=\"../containers/\">Synapse in containers</a>.")}
+    ${command("container status", "synapse container status [--json]", "Show the data folder, the filesystem it is on, whether it will survive the container, this process table's identity, and how many sessions and workers other containers have open on the same store. Opens the store read-only and never migrates it.")}
     ${command("devcontainer revoke", "synapse devcontainer revoke [--project &lt;folder&gt; | --id &lt;id&gt;]", "Remove the project's restricted SSH key and client bundle. Use the grant ID if the checkout moved or was deleted. Later memory calls from open sessions fail after revocation.")}
 
     <h2 id="shell">Shell environments</h2>

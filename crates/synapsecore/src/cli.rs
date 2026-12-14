@@ -1,6 +1,7 @@
 mod backend;
 mod command;
 mod connect;
+mod container;
 #[cfg(unix)]
 mod devcontainer;
 mod doctor;

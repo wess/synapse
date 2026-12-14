@@ -36,7 +36,7 @@ export const config: Page = {
     <table>
       <thead><tr><th>Name</th><th>Effect</th><th>Typical use</th></tr></thead>
       <tbody>
-        <tr><td><code>SYNAPSE_DATA</code></td><td>Replaces the application-data directory.</td><td>Development, tests, or a deliberately isolated database.</td></tr>
+        <tr><td><code>SYNAPSE_DATA</code></td><td>Replaces the application-data directory.</td><td>Development, tests, a deliberately isolated database, or a <a href="../containers/">named Docker volume</a> that containers share.</td></tr>
         <tr><td><code>SYNAPSE_HOME</code></td><td>Replaces the home directory used for tool files and the default CLI path.</td><td>Integration testing without touching real user files.</td></tr>
         <tr><td><code>SYNAPSE_BIN</code></td><td>Replaces the full CLI installation destination.</td><td>Install outside <code>~/.local/bin</code>.</td></tr>
         <tr><td><code>SYNAPSE_PROJECT_DIR</code></td><td>Provides the fallback project folder for local MCP calls that do not carry one, and is what a launched agent is told to treat as home. A <a href="../devcontainer/">devcontainer SSH grant</a> supplies its own fixed project identity.</td><td>A client that launches the server outside the project working directory. Set automatically by <code>synapse launch</code> and <code>relay launch</code>.</td></tr>

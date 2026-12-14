@@ -4,7 +4,7 @@ export const tutorials: Page = {
   path: "tutorials/index.html",
   title: "Tutorials",
   description:
-    "Eleven guided walkthroughs arranged by how far into Synapse you are, from a first connection to running agent teams and removing everything cleanly.",
+    "Twelve guided walkthroughs arranged by how far into Synapse you are, from a first connection to running agent teams and removing everything cleanly.",
   kind: "tutorial",
   toc: [
     { label: "Newcomer", id: "newcomer" },
@@ -17,11 +17,12 @@ export const tutorials: Page = {
     <p>These are arranged by how far into Synapse you are, not by feature. Each level assumes the one before it, and each tutorial ends by pointing at the next. If you are new, start at the top and stop whenever Synapse is doing what you need — most people never leave the second level, and that is a complete way to use it.</p>
 
     <h2 id="newcomer">Level 1 · Newcomer</h2>
-    <p>You have downloaded Synapse and want one tool remembering things. Roughly an hour for both.</p>
-    <p>Working in VS Code Dev Containers? Start with <a href="../docs/devcontainer/">Synapse in a VS Code devcontainer</a>.</p>
+    <p>You have downloaded Synapse and want one tool remembering things. Roughly an hour for the first two, and twenty minutes more if you work in containers.</p>
+    <p>Working in containers or VS Code Dev Containers? Take <a href="containers/">Share memory between containers</a> after the first two, or start there if nothing runs on your host.</p>
     <ol class="steps">
       <li><h3><a href="connect/">Install and connect your first tools</a></h3><p>Start from the release archive, install the CLI, connect Codex, Claude Code, or pi, and verify all three MCP tools from the app, the terminal, and the tool itself.</p></li>
       <li><h3><a href="continuity/">Carry one decision between tools</a></h3><p>Store a confirmed convention in one tool, end the session, recover it in another, and inspect the exact record that made it across.</p></li>
+      <li><h3><a href="containers/">Share memory between containers</a></h3><p>Install Synapse in two containers, keep one store on a Docker volume they share, carry a decision between them, and check the store is somewhere it will survive.</p></li>
     </ol>
 
     <h2 id="daily">Level 2 · Daily driver</h2>

@@ -35,6 +35,9 @@ Commands:
                                    Grant one devcontainer SSH access to project memory
   devcontainer revoke [--project <folder> | --id <id>]
                                    Revoke a devcontainer grant
+  container setup [--volume <name>] [--path <dir>] [--format <devcontainer|compose|run>]
+                                   Print config that keeps the store on a Docker volume
+  container status [--json]        Show what the data folder sits on and who shares it
   launch <tool> [-- <flags>]       Start a tool wired into memory and the vault
   run -- <command> [arguments]     Run with resolved vault variables
   mux [--as <name>] [--team <team>]
@@ -229,6 +232,7 @@ pub fn run(arguments: Vec<OsString>) -> Result<Outcome> {
             #[cfg(not(unix))]
             anyhow::bail!("devcontainer SSH setup requires a macOS or Linux host")
         }
+        "container" => super::container::run(rest),
         "run" => {
             let status = runtime()?.block_on(crate::vault::run(rest.to_vec()))?;
             Ok(Outcome::Exit(status.code().unwrap_or(1)))

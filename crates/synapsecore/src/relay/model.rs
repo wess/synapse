@@ -108,6 +108,10 @@ pub struct WorkerView {
     /// Process id of the session supervising this worker. Zero once no live
     /// session owns it.
     pub supervisor: u32,
+    /// The process table `process` and `supervisor` belong to. A worker from
+    /// another container or machine sharing this store is listed, never
+    /// judged or signalled from here.
+    pub host: String,
 }
 
 #[cfg(test)]

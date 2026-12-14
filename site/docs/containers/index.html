@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synapse in containers — Synapse</title>
+  <meta name="description" content="Run Synapse inside containers with its store on a shared Docker volume, or lend them a host project over SSH.">
+  <meta name="theme-color" content="#25208f">
+  <meta property="og:title" content="Synapse in containers — Synapse">
+  <meta property="og:description" content="Run Synapse inside containers with its store on a shared Docker volume, or lend them a host project over SSH.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://wess.io/synapse/docs/containers/">
+  <link rel="canonical" href="https://wess.io/synapse/docs/containers/">
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="preload" href="../../saira.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../../silkscreen.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../../style.css">
+  <script type="module" src="../../site.js"></script>
+</head>
+<body class="docs" data-root="../../">
+  <div class="shell">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="machinebar"><a href="../../">Synapse field manual</a><span><i aria-hidden="true"></i>local · v1.22.0</span></div>
+  <header class="topbar">
+    <a class="wordmark" href="../../" aria-label="Synapse home"><img src="../../icon.svg" width="28" height="28" alt=""><span>synapse</span></a>
+    <button class="navtoggle" type="button" aria-expanded="false" aria-controls="topnav">Menu</button>
+    <nav id="topnav" aria-label="Primary">
+      <a href="../../docs/" aria-current="page">Docs</a>
+      <a href="../../tutorials/">Tutorials</a>
+      <a href="https://github.com/wess/synapse">Source</a>
+      <a class="navdownload" href="../../docs/install/">Install</a>
+    </nav>
+  </header>
+  <div class="doclayout">
+  <aside class="docsrail" aria-label="Documentation navigation">
+    <p class="manualmark">Field manual <span>v1.22.0</span></p>
+    <div class="searchbox">
+      <label for="docssearch">Search docs &amp; tutorials</label>
+      <input id="docssearch" type="search" placeholder="Memory, vaults, restore…" autocomplete="off" aria-controls="searchresults">
+      <div id="searchresults" class="searchresults" data-results hidden></div>
+      <span class="searchstatus" data-searchstatus role="status" aria-live="polite"></span>
+    </div>
+    <details class="railnav" open>
+      <summary>Browse all guides</summary>
+      <nav aria-label="All guides">
+        <h2>Start here</h2><ul><li><a href="../../docs/">Start here</a></li><li><a href="../../docs/install/">Install and connect</a></li><li><a href="../../docs/devcontainer/">Synapse in a VS Code devcontainer</a></li><li><a href="../../docs/containers/" aria-current="page">Synapse in containers</a></li><li><a href="../../docs/harnesses/">Supported and custom harnesses</a></li><li><a href="../../docs/app/">Desktop app reference</a></li></ul><h2>Reference</h2><ul><li><a href="../../docs/memory/">Memory and recall</a></li><li><a href="../../docs/knowledge/">Project Knowledge</a></li><li><a href="../../docs/mcp/">MCP tool reference</a></li><li><a href="../../docs/mesh/">Agent mesh</a></li><li><a href="../../docs/skills/">Skills</a></li><li><a href="../../docs/servers/">MCP servers</a></li><li><a href="../../docs/sources/">Sources</a></li></ul><h2>Your machine</h2><ul><li><a href="../../docs/vault/">Vaults and scopes</a></li><li><a href="../../docs/data/">Data lifecycle</a></li><li><a href="../../docs/config/">Configuration and paths</a></li><li><a href="../../docs/security/">Security model</a></li><li><a href="../../docs/sync/">Encrypted sync</a></li><li><a href="../../docs/troubleshoot/">Troubleshooting</a></li></ul><h2>Build with it</h2><ul><li><a href="../../docs/cli/">CLI reference</a></li><li><a href="../../docs/backend/">Agent backend</a></li><li><a href="../../docs/developing/">Developing Synapse</a></li><li><a href="../../docs/synapsecore/">The core library</a></li><li><a href="../../docs/embedding/">Embedding Synapse</a></li><li><a href="../../docs/retrieval/">Retrieval checks</a></li><li><a href="../../docs/map/">The memory map</a></li><li><a href="../../docs/startup/">What launching costs</a></li><li><a href="../../docs/review/">Security, stability, and resource review</a></li><li><a href="../../docs/windows/">Windows</a></li><li><a href="../../docs/federation/">Federation proposal</a></li></ul>
+        <h2>Tutorials</h2><ul><li><a href="../../tutorials/">Tutorials</a></li><li><a href="../../tutorials/connect/">Install and connect your first tools</a></li><li><a href="../../tutorials/continuity/">Carry one decision between tools</a></li><li><a href="../../tutorials/containers/">Share memory between containers</a></li><li><a href="../../tutorials/curate/">Curate and optimize memory</a></li><li><a href="../../tutorials/secrets/">Use a scoped secret in either shell mode</a></li><li><a href="../../tutorials/skills/">Keep one skill library across every tool</a></li><li><a href="../../tutorials/learn/">Let your agents write skills</a></li><li><a href="../../tutorials/launch/">Start a tool with everything in place</a></li><li><a href="../../tutorials/mesh/">Run a team of agents and drive it yourself</a></li><li><a href="../../tutorials/overseer/">Hand a job to one agent and watch it grow a team</a></li><li><a href="../../tutorials/recovery/">Export and restore safely</a></li><li><a href="../../tutorials/lifecycle/">Check, migrate, and remove Synapse</a></li></ul>
+      </nav>
+    </details>
+  </aside>
+    <main class="article" id="content">
+      <header class="articlehead"><nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../">Synapse</a><span aria-hidden="true">/</span><a href="../../docs/">Manual</a></nav><h1>Synapse in containers</h1><p>Run Synapse inside containers with its store on a shared Docker volume, or lend them a host project over SSH.</p><div class="articleledger"><span>reference</span><span>release 1.22.0</span></div></header>
+      <p>Synapse runs inside Docker containers, VS Code devcontainers, and Compose
+services. There are two ways to set it up, and they differ in where the memory
+lives.</p>
+<table>
+<thead>
+<tr><th></th><th>Host store over SSH</th><th>Store on a Docker volume</th></tr>
+</thead>
+<tbody>
+<tr><td>Where Synapse is installed</td><td>On the host only</td><td>In each container</td></tr>
+<tr><td>Where memory lives</td><td>The host's store</td><td>A named Docker volume</td></tr>
+<tr><td>What a container can do</td><td><code>recall</code>, <code>readmemory</code>, and <code>remember</code> for one project</td><td>Everything Synapse does, including the vault and the agent mesh</td></tr>
+<tr><td>Shared with</td><td>Host sessions, and every container granted that project</td><td>Every container that mounts the volume</td></tr>
+<tr><td>Setup</td><td><code>synapse devcontainer setup</code> on the host</td><td><code>synapse container setup</code>, then install in the image</td></tr>
+<tr><td>Guide</td><td><a href="../devcontainer/">Devcontainer over SSH</a></td><td>This page</td></tr>
+</tbody>
+</table>
+<p>Use the host store if you already run Synapse on your Mac or Linux machine and
+want containers to share what your host sessions know. Use a volume if you would
+rather install nothing outside your containers, or the containers run on a
+machine you don't otherwise use.</p>
+<p>You can combine them. A volume store and a host store are separate stores. To
+carry memory between them, use <a href="../sync/">encrypted sync</a>.</p>
+<h2 id="set-up-a-volume-store">Set up a volume store</h2>
+<ol>
+<li>
+<p>Print the configuration:</p>
+<div class="codeblock"><div class="codebar"><span>sh</span><button type="button" data-copy aria-live="polite">Copy</button></div><pre><code>synapse container setup                    # devcontainer.json
+synapse container setup --format compose   # a compose service
+synapse container setup --format run       # docker run flags
+</code></pre></div>
+<p>It prints the same thing on any machine. You can also copy it from here:</p>
+<div class="codeblock"><div class="codebar"><span>json</span><button type="button" data-copy aria-live="polite">Copy</button></div><pre><code>{
+  &quot;mounts&quot;: [&quot;source=synapse,target=/synapse,type=volume&quot;],
+  &quot;containerEnv&quot;: { &quot;SYNAPSE_DATA&quot;: &quot;/synapse&quot; },
+  &quot;postCreateCommand&quot;: {
+    &quot;synapse&quot;: &quot;curl -fsSL https://raw.githubusercontent.com/wess/synapse/vX.Y.Z/scripts/install.sh | sh -s -- --version X.Y.Z --data /synapse --connect&quot;
+  }
+}
+</code></pre></div>
+<p><code>--volume &lt;name&gt;</code> picks a different volume, which is a separate store.
+<code>--path &lt;dir&gt;</code> mounts it somewhere other than <code>/synapse</code>.</p>
+</li>
+<li>
+<p>Merge the configuration into <code>.devcontainer/devcontainer.json</code> and rebuild the
+container. The installer:</p>
+<ul>
+<li>downloads the static Linux build and checks it against the release's
+SHA-256;</li>
+<li>takes ownership of the volume if it is still owned by root, as a new volume
+is;</li>
+<li>runs <code>synapse connect</code> for the agent CLIs it finds.</li>
+</ul>
+<p>The image needs <code>sh</code> and either <code>curl</code> or <code>wget</code>.</p>
+</li>
+<li>
+<p>Check the store from a container terminal:</p>
+<div class="codeblock"><div class="codebar"><span>sh</span><button type="button" data-copy aria-live="polite">Copy</button></div><pre><code>synapse container status
+</code></pre></div>
+<div class="codeblock"><div class="codebar"><span>text</span><button type="button" data-copy aria-live="polite">Copy</button></div><pre><code>Storage
+  Folder       /synapse
+  Filesystem   ext4 (local disk)
+  Container    yes
+  This host    linux:07dd1f40-…:4026532485:61093
+  Elsewhere    1 open sessions, 0 workers from other containers or machines
+</code></pre></div>
+<p><code>Filesystem</code> should say <code>local disk</code>. <code>Elsewhere</code> counts sessions and
+workers that other containers have open on the same volume.</p>
+</li>
+</ol>
+<p>To install Synapse when the image is built rather than when the container
+starts, add this to the Dockerfile:</p>
+<div class="codeblock"><div class="codebar"><span>dockerfile</span><button type="button" data-copy aria-live="polite">Copy</button></div><pre><code>RUN curl -fsSL https://raw.githubusercontent.com/wess/synapse/main/scripts/install.sh | sh
+</code></pre></div>
+<p>Then set <code>SYNAPSE_DATA</code>, mount the volume, and run <code>synapse connect</code> once your
+agent CLI is installed.</p>
+<h2 id="rules-for-sharing-a-volume">Rules for sharing a volume</h2>
+<ul>
+<li><strong>Use a named volume, not a folder from your Mac.</strong> SQLite needs file locks
+that every process sees. A named volume lives on the Docker engine's own Linux
+disk, so it qualifies. A bind mount from macOS or Windows goes through a file
+share into the engine's VM (<code>virtiofs</code>, <code>fakeowner</code>, <code>grpcfuse</code>), and a lock
+taken on one side can be missed on the other. The same goes for NFS and SMB.
+<code>synapse container status</code> and <code>synapse doctor</code> both warn when the store is on
+one of these.</li>
+<li><strong>Keep <code>SYNAPSE_DATA</code> on the volume.</strong> Without it, the store lives in the
+container's own layer and is deleted with the container. <code>container status</code>
+says so.</li>
+<li><strong>Run every container as the same user ID.</strong> The store is owner-only (<code>0700</code>),
+so a container running as a different UID can't open it. Devcontainer images
+usually use UID 1000.</li>
+<li><strong>Run every container on the same Synapse version.</strong> A newer version upgrades
+the store when it opens it. An older version then refuses the store and names
+both schemas; it does not risk damaging it. Pin <code>--version</code> in the installer,
+which <code>container setup</code> does for you.</li>
+<li><strong>Use one volume per trust boundary.</strong> Every container that mounts the volume
+can read all of its memory and vault. Use <code>--volume</code> to give unrelated work its
+own store.</li>
+</ul>
+<h2 id="the-agent-mesh-across-containers">The agent mesh across containers</h2>
+<p>The mesh is a set of tables in the store, so containers that share a volume also
+share a mesh. An agent in one container can message, wait on, and hand work to
+an agent in another. Turn it on once from any container with
+<code>synapse settings mesh on</code>.</p>
+<p>Each container has its own process table: process 42 in one container is a
+different process from process 42 in another, or doesn't exist at all. Synapse
+records which process table every session and worker belongs to, and only
+checks liveness or signals processes in its own:</p>
+<ul>
+<li>A container never stops, reaps, or reports as gone a worker started in
+another container. <code>stopworker</code> on such a worker says where to stop it.</li>
+<li>A session from another container is closed when that container's session
+leaves. If the container was removed without closing it, the session is
+closed once it has been silent for a day.</li>
+</ul>
+<p>Before 1.22.0, a container could mark another container's session as ended.
+When cleaning up orphaned workers, it could also send a stop signal to whatever
+process in its own container happened to have the other container's process ID.
+Upgrade every container that shares a volume.</p>
+<h2 id="security">Security</h2>
+<ul>
+<li>The memory store is SQLite protected by file permissions, and is not
+encrypted. Vault values are encrypted (XChaCha20-Poly1305) under a key kept in
+the same folder. Anyone who can mount the volume as its owner can read both.
+Treat the volume the way you would treat a home directory.</li>
+<li><code>synapse container setup</code> prints configuration and does nothing else. It never
+calls Docker and writes no files.</li>
+<li>The installer refuses a download whose SHA-256 does not match the release's
+published checksum. It changes nothing outside its install folder and the
+<code>--data</code> folder.</li>
+<li>The host-store mode keeps the narrower boundary: a container gets one
+project's memory and nothing else. If that is the boundary you want, use the
+<a href="../devcontainer/">devcontainer guide</a>.</li>
+</ul>
+<h2 id="release-builds">Release builds</h2>
+<p>Each release includes <code>synapse-linux-x86_64.tar.gz</code> and
+<code>synapse-linux-aarch64.tar.gz</code>, each with a <code>.sha256</code> file. They are static musl
+builds of <code>crates/synapsecore</code>, without the desktop app, so one binary runs on
+Debian, Ubuntu, Alpine, and any other image with a Linux kernel and a shell.
+<code>scripts/linux</code> builds them and tests them in Alpine and Debian, including two
+containers sharing one volume. CI and the Release workflow both run it.</p>
+<footer class="articlefoot"><div class="articlemeta"><a href="https://github.com/wess/synapse/blob/main/docs/containers.md">View page source</a><span>Synapse 1.22.0</span></div><nav class="pagenav" aria-label="Guide pages"><a href="../../docs/devcontainer/"><small>Previous</small><strong>Synapse in a VS Code devcontainer</strong></a><a href="../../docs/harnesses/"><small>Next</small><strong>Supported and custom harnesses</strong></a></nav></footer>
+    </main>
+  <aside class="ontoc" aria-label="On this page"><span>On this page</span><ol><li><a href="#set-up-a-volume-store">Set up a volume store</a></li><li><a href="#rules-for-sharing-a-volume">Rules for sharing a volume</a></li><li><a href="#the-agent-mesh-across-containers">The agent mesh across containers</a></li><li><a href="#security">Security</a></li><li><a href="#release-builds">Release builds</a></li></ol></aside>
+  </div>
+  <footer class="footer">
+    <div class="footerupper"><div><a class="wordmark" href="../../"><img src="../../icon.svg" width="26" height="26" alt="">synapse</a><p>A shared memory. A little less starting over.</p></div>
+      <nav aria-label="Footer"><a href="../../docs/">Manual</a><a href="../../tutorials/">Tutorials</a><a href="https://github.com/wess/synapse">Source</a><a href="https://github.com/wess/synapse/releases">Releases</a><a href="https://wess.io">By Wess</a></nav></div>
+    <p class="footerfine"><span>macOS &amp; Windows desktop · Linux CLI &amp; MCP</span><span>v1.22.0 · MIT · No account required</span></p>
+  </footer></div>
+</body>
+</html>

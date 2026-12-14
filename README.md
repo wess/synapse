@@ -84,22 +84,20 @@ On macOS:
 
 On Windows, build and run the per-user installer with `packaging/windows/build.ps1`. It includes the desktop app and the CLI. See [Windows build and verification](docs/windows.md).
 
-On Linux, build the CLI from the repository root with a current stable Rust toolchain and a C compiler/linker:
+On Linux, install the static release build (x86_64 or aarch64, any distribution). The installer checks the download against the release's SHA-256:
 
 ```sh
-cargo build --release --locked --manifest-path crates/synapsecore/Cargo.toml
-./crates/synapsecore/target/release/synapse-cli install
-export PATH="$HOME/.local/bin:$PATH"
+curl -fsSL https://raw.githubusercontent.com/wess/synapse/main/scripts/install.sh | sh
 synapse connect
-synapse
+synapse status
 ```
 
-`synapse connect` connects installed tools. Restart them afterward. Use `synapse status` for text status; the same binary provides the CLI and MCP server. The Linux build has no desktop UI dependency and uses the encrypted vault instead of macOS Keychain. Release downloads contain the macOS app and Windows installer; Linux users build from source.
+`synapse connect` connects installed tools. Restart them afterward. The same binary provides the CLI and MCP server. The Linux build has no desktop UI dependency and uses the encrypted vault instead of macOS Keychain. To build from source instead, run `cargo build --release --locked --manifest-path crates/synapsecore/Cargo.toml` and then `./crates/synapsecore/target/release/synapse-cli install`.
 
-For a VS Code devcontainer, run `synapse devcontainer setup` from the host checkout
-on macOS or Linux and paste the generated settings into your container config.
-The container's first startup registers the connection and uses OpenSSH to
-access the host's project memory. See [Devcontainer setup](docs/devcontainer.md).
+Containers and devcontainers have two options:
+
+- **Store on a Docker volume.** Install Synapse in each container and share one named volume between them. Nothing goes on the host. Run `synapse container setup` for the devcontainer, compose, or `docker run` configuration. See [Synapse in containers](docs/containers.md).
+- **Host store over SSH.** Run `synapse devcontainer setup` from the host checkout on macOS or Linux, and paste the generated settings into your container config. The container uses OpenSSH to reach that one project's memory on the host. See [Devcontainer setup](docs/devcontainer.md).
 
 See the [installation guide](https://wess.io/synapse/docs/install/) for CLI setup and connection troubleshooting.
 

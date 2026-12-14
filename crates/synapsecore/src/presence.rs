@@ -15,6 +15,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// How long an ended session remains available for recent-activity views.
 const RETENTION: i64 = 86400;
 
+/// How long a session from another container may go without a status before
+/// it is read as gone. Its process cannot be asked about from here, and a
+/// container that was removed never says goodbye.
+const FOREIGNSILENCE: i64 = 86400;
+
 #[derive(Clone, Debug, FromRow, Serialize)]
 pub struct Session {
     pub id: String,
@@ -121,11 +126,27 @@ fn alive(id: &str) -> bool {
 
 /// End every session whose process is gone. A session killed rather than closed
 /// never says goodbye, so whoever looks next says it for it.
+///
+/// Only a session from this process table can be asked about. One joined from
+/// another container sharing the store is retired by its own side, or, once it
+/// has been silent for [`FOREIGNSILENCE`], here: its container may be gone,
+/// and nothing else would ever close it.
 async fn retire(connection: &mut SqliteConnection, time: i64) -> Result<()> {
-    let open: Vec<String> = sqlx::query_scalar("SELECT id FROM presence WHERE ended = 0")
-        .fetch_all(&mut *connection)
-        .await?;
-    let dead: Vec<String> = open.into_iter().filter(|id| !alive(id)).collect();
+    let open: Vec<(String, String, i64)> =
+        sqlx::query_as("SELECT id, host, seen FROM presence WHERE ended = 0")
+            .fetch_all(&mut *connection)
+            .await?;
+    let dead: Vec<String> = open
+        .into_iter()
+        .filter(|(id, host, seen)| {
+            if crate::relay::process::here(host) {
+                !alive(id)
+            } else {
+                *seen < time - FOREIGNSILENCE
+            }
+        })
+        .map(|(id, _, _)| id)
+        .collect();
     if !dead.is_empty() {
         let mut query = QueryBuilder::<Sqlite>::new("UPDATE presence SET ended = ");
         query.push_bind(time).push(" WHERE ended = 0 AND id IN (");
@@ -156,7 +177,8 @@ pub async fn join(pool: &SqlitePool, id: &str, tool: &str, project: &str) -> Res
     .collect();
     let slot = (0..).find(|slot| !slots.contains(slot)).unwrap_or(0);
     sqlx::query(
-        "INSERT OR IGNORE INTO presence(id,tool,project,slot,started,seen) VALUES(?,?,?,?,?,?)",
+        "INSERT OR IGNORE INTO presence(id,tool,project,slot,started,seen,host) \
+         VALUES(?,?,?,?,?,?,?)",
     )
     .bind(id)
     .bind(tool)
@@ -164,6 +186,7 @@ pub async fn join(pool: &SqlitePool, id: &str, tool: &str, project: &str) -> Res
     .bind(slot)
     .bind(time)
     .bind(time)
+    .bind(crate::relay::process::host())
     .execute(&mut *transaction)
     .await?;
     // Only what has ended: a session open and quiet for a week is still open.
